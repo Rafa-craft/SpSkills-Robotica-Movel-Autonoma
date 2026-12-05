@@ -1,3 +1,4 @@
+
 package frc.robot.commands;
 
 import edu.wpi.first.wpilibj.geometry.Pose2d;
@@ -10,52 +11,35 @@ import frc.robot.Constants.LidarConstants;
 import frc.robot.subsystems.LidarSubsystem;
 import frc.robot.subsystems.OmnidriveSubsystem;
 
-/**
- * Igual ao {@link DriveToPointCommand} (vai ate um ponto absoluto usando a
- * odometria, sem girar o chassi), mas desviando de obstaculos com o LiDAR.
- *
- * <p>A velocidade final e a soma de dois vetores, ambos no referencial do campo:
- * <ul>
- *   <li>atracao: aponta para o alvo, com velocidade proporcional a distancia;</li>
- *   <li>repulsao: vem do {@link LidarSubsystem#getRepulsionVector(double)} (referencial
- *       do robo) e e girada pela pose para o campo. Empurra para longe de tudo que
- *       esta mais perto que {@link LidarConstants#kSafeDistanceMeters}.</li>
- * </ul>
- *
- * <p>Dois ajustes evitam os problemas classicos desse metodo:
- * <ul>
- *   <li>obstaculo exatamente de frente: a repulsao anularia a atracao e o robo
- *       travaria. Entao soma-se um empurrao lateral, para o lado em que o
- *       obstaculo ja "pede" desvio (ou o lado padrao, se estiver centrado);</li>
- *   <li>perto do alvo o desvio vai a zero, senao um ponto proximo da parede
- *       nunca seria alcancado.</li>
- * </ul>
- *
- * <p>Se o robo ainda assim ficar preso, o timeout aplicado por quem chama (veja
- * {@code RandomPointsAutoCommand}) passa para o ponto seguinte.
- */
+public class DriveToPointAvoidCommand extends CommandBase {
 
-public class DriveToPointAvoidCommand extends CommandBase
-{
     private final OmnidriveSubsystem drive;
     private final LidarSubsystem lidar;
-
-    /** Ponto de destino no referencial do campo, em metros. */
     private final Translation2d target;
 
-    /** Rumo a manter durante o trajeto, capturado no initialize(). */
     private Rotation2d targetHeading = new Rotation2d();
 
-    /** Lado do desvio (+1 ou -1) relativo ao eixo perpendicular a direcao do alvo. */
-    private double dodgeSide = LidarConstants.kDefaultDodgeSide;
+    // Estado do desvio
+    private boolean avoiding = false;
 
-    /**
-     * @param drive   subsistema de tracao
-     * @param lidar   subsistema do LiDAR (precisa estar escaneando)
-     * @param target  ponto de destino, em metros
-     */
-    public DriveToPointAvoidCommand(OmnidriveSubsystem drive, LidarSubsystem lidar, Translation2d target)
-    {
+    // +1 = esquerda da trajetória
+    // -1 = direita da trajetória
+    private double dodgeSide = 1.0;
+
+    // Direção lateral escolhida, fixa no referencial do campo
+    private Translation2d dodgeDirection = new Translation2d();
+
+    // Posição em que o desvio começou
+    private Translation2d avoidanceStartPosition = new Translation2d();
+
+    // Quantidade de ciclos consecutivos com caminho livre
+    private int clearCycles = 0;
+
+    public DriveToPointAvoidCommand(
+            OmnidriveSubsystem drive,
+            LidarSubsystem lidar,
+            Translation2d target) {
+
         this.drive = drive;
         this.lidar = lidar;
         this.target = target;
@@ -64,94 +48,413 @@ public class DriveToPointAvoidCommand extends CommandBase
     }
 
     @Override
-    public void initialize()
-    {
+    public void initialize() {
+
+        drive.setLedStopped(false);
+        drive.setLedRunning(true);
         targetHeading = drive.getPose().getRotation();
-        dodgeSide = LidarConstants.kDefaultDodgeSide;
+
+        avoiding = false;
+        dodgeSide = 1.0;
+
+        dodgeDirection = new Translation2d();
+        avoidanceStartPosition = new Translation2d();
+
+        clearCycles = 0;
+
         lidar.startScan();
     }
 
     @Override
-    public void execute()
-    {
+    public void execute() {
+
         Pose2d pose = drive.getPose();
-        Translation2d error = target.minus(pose.getTranslation());
+
+        // Vetor até o destino
+        Translation2d error =
+                target.minus(pose.getTranslation());
+
         double distance = error.getNorm();
 
-        if (distance < 1e-6)
-        {
-            drive.driveFieldOriented(0.0, 0.0, 0.0);
+        if (distance <= 1e-6) {
+            drive.stop();
             return;
         }
 
-        // Atracao: mesma lei do DriveToPointCommand
-        double speed = Math.min(distance * AutoConstants.kTranslationP, AutoConstants.kDriveSpeed);
-        speed = Math.max(speed, AutoConstants.kMinDriveSpeed);
-
-        Translation2d goalDir = error.div(distance);
-        Translation2d velocity = goalDir.times(speed);
-
-        // Repulsao: sai no referencial do robo, entao gira para o campo
-        Translation2d repulsion = lidar.getRepulsionVector(LidarConstants.kSafeDistanceMeters)
-                                       .rotateBy(pose.getRotation());
-
-        // Perto do alvo o desvio some, para o robo conseguir terminar o ponto
-        double fade = Math.min(1.0, distance / LidarConstants.kAvoidFadeDistanceMeters);
-        double avoidScale = LidarConstants.kAvoidGain * fade * AutoConstants.kDriveSpeed;
-        velocity = velocity.plus(computeAvoidance(goalDir, repulsion).times(avoidScale));
-
-        // Nunca passa da velocidade de cruzeiro
-        double norm = velocity.getNorm();
-        if (norm > AutoConstants.kDriveSpeed)
-        {
-            velocity = velocity.times(AutoConstants.kDriveSpeed / norm);
+        // Sem dados confiáveis do LiDAR, não movimenta
+        if (!lidar.hasScanData()) {
+            drive.stop();
+            return;
         }
 
-        // Correcao de rumo: o robo translada, nao gira (igual ao DriveToPointCommand)
-        double headingError = targetHeading.minus(pose.getRotation()).getDegrees();
-        double turn = headingError * AutoConstants.kHeadingP;
+        // Direção unitária do destino no campo
+        Translation2d goalDir = error.div(distance);
+
+        // Velocidade principal em direção ao destino
+        double speed = Math.min(
+                distance * AutoConstants.kTranslationP,
+                AutoConstants.kDriveSpeed
+        );
+
+        speed = Math.max(
+                speed,
+                AutoConstants.kMinDriveSpeed
+        );
+
+        /*
+         * Converte a direção do destino para o referencial do robô
+         * e encontra o ângulo correspondente no LiDAR.
+         *
+         * Convenção confirmada:
+         * 0 graus   = esquerda
+         * 90 graus  = frente
+         * 180 graus = direita
+         * 270 graus = trás
+         */
+        double lidarCenterAngle =
+                getLidarAngleForFieldDirection(
+                        goalDir,
+                        pose.getRotation()
+                );
+
+        // Detecta obstáculos na direção da trajetória
+        double frontDistance =
+                lidar.getMinimumDistanceInSector(
+                        lidarCenterAngle,
+                        LidarConstants.kFrontSectorHalfAngleDegrees
+                );
+
+        // Leitura insuficiente: condição segura é parar
+        if (frontDistance < 0.0) {
+            drive.stop();
+            return;
+        }
+
+        /*
+         * ETAPA 1:
+         * Se ainda não estiver desviando e encontrar um obstáculo,
+         * escolhe o lado mais livre.
+         */
+        if (!avoiding &&
+            frontDistance < LidarConstants.kDecisionDistanceMeters) {
+
+            boolean sideChosen = chooseDodgeSide(
+                    lidarCenterAngle,
+                    goalDir,
+                    pose
+            );
+
+            if (!sideChosen) {
+                // Não existe passagem lateral suficientemente segura
+                drive.stop();
+                return;
+            }
+        }
+
+        // Movimento normal: direção do destino
+        Translation2d velocity = goalDir.times(speed);
+
+        /*
+         * ETAPA 2:
+         * Mantém o lado escolhido até o obstáculo ser ultrapassado.
+         */
+        if (avoiding) {
+
+            // Progresso lateral realizado desde o início da manobra
+            double lateralProgress =
+                getLateralProgress(pose.getTranslation());
+        
+            /*
+             * O obstáculo deve estar no lado contrário
+             * ao lado escolhido para o desvio.
+             *
+             * dodgeSide:
+             * +1 = esquerda
+             * -1 = direita
+             */
+            double obstacleSideCenter = normalizeDegrees(
+                lidarCenterAngle +
+                dodgeSide *
+                LidarConstants.kSideSectorCenterOffsetDegrees
+            );
+        
+            double obstacleSideDistance =
+                lidar.getMinimumDistanceInSector(
+                    obstacleSideCenter,
+                    LidarConstants.kSideSectorHalfAngleDegrees
+                );
+        
+            // Verifica se o caminho à frente está livre
+            boolean frontClear =
+                frontDistance >=
+                LidarConstants.kObstacleReleaseDistanceMeters;
+        
+            // Verifica se a lateral do robô já passou pelo obstáculo
+            boolean sideClear =
+                obstacleSideDistance >=
+                LidarConstants.kSideReleaseDistanceMeters;
+        
+            // Ambas as condições devem ser verdadeiras
+            if (lateralProgress >= LidarConstants.kMinSidestepMeters
+                && frontClear
+                && sideClear) {
+        
+                clearCycles++;
+        
+            } else {
+        
+                clearCycles = 0;
+            }
+        
+            // Finaliza somente depois de vários ciclos seguros
+            if (clearCycles >= LidarConstants.kClearCycles) {
+        
+                avoiding = false;
+                clearCycles = 0;
+        
+            } else {
+        
+                // Se não conseguiu ultrapassar o obstáculo
+                // dentro do deslocamento máximo, para por segurança.
+                if (lateralProgress >=
+                        LidarConstants.kMaxSidestepMeters) {
+        
+                    drive.stop();
+                    return;
+                }
+        
+                // Reduz a velocidade de avanço durante o desvio
+                double forwardSpeed = Math.min(
+                    speed,
+                    AutoConstants.kDriveSpeed * 0.55
+                );
+        
+                // Mantém o deslocamento lateral até liberar a passagem
+                double lateralSpeed = Math.min(
+                    LidarConstants.kSidestepSpeed,
+                    speed * 0.75
+                );
+        
+                velocity =
+                    goalDir.times(forwardSpeed)
+                    .plus(dodgeDirection.times(lateralSpeed));
+            }
+        }
+
+        /*
+         * ETAPA 3:
+         * Repulsão como proteção contra colisões.
+         *
+         * Não é desligada perto do destino.
+         */
+        Translation2d repulsion =
+                lidar.getRepulsionVector(
+                        LidarConstants.kSafeDistanceMeters
+                ).rotateBy(pose.getRotation());
+
+        velocity = velocity.plus(
+                repulsion.times(
+                        LidarConstants.kAvoidGain *
+                        AutoConstants.kDriveSpeed
+                )
+        );
+
+        // Limita a velocidade total
+        double norm = velocity.getNorm();
+
+        if (norm > AutoConstants.kDriveSpeed) {
+            velocity = velocity.times(
+                    AutoConstants.kDriveSpeed / norm
+            );
+        }
+
+        // Mantém o rumo original do robô
+        double headingError =targetHeading.minus(pose.getRotation()).getDegrees();
+        double turn =
+                headingError * AutoConstants.kHeadingP;
+
         turn = Math.max(-AutoConstants.kMaxTurnOutput,
-               Math.min(AutoConstants.kMaxTurnOutput, turn));
+               Math.min(AutoConstants.kMaxTurnOutput,turn));
 
-        drive.driveFieldOriented(velocity.getX(), velocity.getY(), turn);
-    }
-
-    @Override
-    public boolean isFinished()
-    {
-        return target.minus(drive.getPose().getTranslation()).getNorm()
-                <= AutoConstants.kPositionTolerance;
-    }
-
-    @Override
-    public void end(boolean interrupted)
-    {
-        drive.stop();
+        drive.driveFieldOriented(
+                velocity.getX(),
+                velocity.getY(),
+                turn);
     }
 
     /**
-     * Repulsao do LiDAR mais o empurrao lateral que contorna obstaculos de frente.
+     * Escolhe o lado com mais espaço livre.
      *
-     * @param goalDir   direcao unitaria do alvo, no campo
-     * @param repulsion repulsao do LiDAR, no campo (aponta para longe do obstaculo)
-     * @return vetor de desvio, no campo
+     * @return true se encontrou uma passagem viável
      */
-    private Translation2d computeAvoidance(Translation2d goalDir, Translation2d repulsion)
-    {
-        // perpendicular a direcao do alvo (goalDir girado +90 graus)
-        Translation2d perp = new Translation2d(-goalDir.getY(), goalDir.getX());
+    private boolean chooseDodgeSide(
+            double lidarCenterAngle,
+            Translation2d goalDir,
+            Pose2d pose) {
 
-        // componente da repulsao ao longo do alvo (negativa = obstaculo na frente)
-        double along = repulsion.getX() * goalDir.getX() + repulsion.getY() * goalDir.getY();
-        // componente lateral (para que lado o obstaculo ja esta empurrando)
-        double side = repulsion.getX() * perp.getX() + repulsion.getY() * perp.getY();
+        // Ângulo do setor à esquerda da trajetória
+        double leftCenter = normalizeDegrees(
+                lidarCenterAngle -
+                LidarConstants.kSideSectorCenterOffsetDegrees
+        );
 
-        if (Math.abs(side) > LidarConstants.kSideDeadband)
-        {
-            dodgeSide = Math.signum(side);
+        // Ângulo do setor à direita da trajetória
+        double rightCenter = normalizeDegrees(
+                lidarCenterAngle +
+                LidarConstants.kSideSectorCenterOffsetDegrees
+        );
+
+        double leftMinimum =
+                lidar.getMinimumDistanceInSector(
+                        leftCenter,
+                        LidarConstants.kSideSectorHalfAngleDegrees
+                );
+
+        double rightMinimum =
+                lidar.getMinimumDistanceInSector(
+                        rightCenter,
+                        LidarConstants.kSideSectorHalfAngleDegrees
+                );
+
+        double leftAverage =
+                lidar.getAverageDistanceInSector(
+                        leftCenter,
+                        LidarConstants.kSideSectorHalfAngleDegrees
+                );
+
+        double rightAverage =
+                lidar.getAverageDistanceInSector(
+                        rightCenter,
+                        LidarConstants.kSideSectorHalfAngleDegrees
+                );
+
+        // Um setor sem dados suficientes nunca é considerado passagem livre
+        boolean leftSafe =
+                leftMinimum >=
+                LidarConstants.kMinimumSideClearanceMeters &&
+                leftAverage >= 0.0;
+
+        boolean rightSafe =
+                rightMinimum >=
+                LidarConstants.kMinimumSideClearanceMeters &&
+                rightAverage >= 0.0;
+
+        // Os dois lados estão bloqueados ou sem dados confiáveis
+        if (!leftSafe && !rightSafe) {
+            return false;
         }
 
-        double ahead = Math.max(0.0, -along);
-        return repulsion.plus(perp.times(dodgeSide * ahead * LidarConstants.kSidestepGain));
+        // Escolhe o lado com maior distância média
+        if (leftSafe && rightSafe) {
+
+            dodgeSide = (leftAverage >= rightAverage)
+                    ? 1.0
+                    : -1.0;
+
+        } else if (leftSafe) {
+
+            dodgeSide = 1.0;
+
+        } else {
+
+            dodgeSide = -1.0;
+        }
+
+        /*
+         * Perpendicular à direção do destino.
+         *
+         * +1 = esquerda
+         * -1 = direita
+         */
+        Translation2d perpendicular =
+                new Translation2d(
+                        -goalDir.getY(),
+                        goalDir.getX()
+                );
+
+        dodgeDirection =
+                perpendicular.times(dodgeSide);
+
+        // Guarda a posição inicial da manobra
+        avoidanceStartPosition =
+                pose.getTranslation();
+
+        avoiding = true;
+        clearCycles = 0;
+
+        return true;
+    }
+
+    /**
+     * Mede o deslocamento já realizado no lado escolhido.
+     */
+    private double getLateralProgress(Translation2d currentPosition) {
+
+        double dx =
+                currentPosition.getX() -
+                avoidanceStartPosition.getX();
+
+        double dy =
+                currentPosition.getY() -
+                avoidanceStartPosition.getY();
+
+        return dx * dodgeDirection.getX()
+                + dy * dodgeDirection.getY();
+    }
+
+    /**
+     * Converte uma direção do campo para o ângulo correspondente
+     * no referencial angular do LiDAR.
+     */
+    private double getLidarAngleForFieldDirection(
+            Translation2d fieldDirection,
+            Rotation2d robotHeading) {
+
+        Translation2d robotDirection =
+                fieldDirection.rotateBy(
+                        new Rotation2d(
+                                -robotHeading.getRadians()
+                        )
+                );
+
+        double robotAngleDegrees =
+                Math.toDegrees(
+                        Math.atan2(
+                                robotDirection.getY(),
+                                robotDirection.getX()
+                        )
+                );
+
+        return normalizeDegrees(
+                90.0 - robotAngleDegrees
+        );
+    }
+
+    /**
+     * Normaliza ângulos para 0 a 359 graus.
+     */
+    private double normalizeDegrees(double angle) {
+
+        double normalized = angle % 360.0;
+
+        if (normalized < 0.0) {
+            normalized += 360.0;
+        }
+
+        return normalized;
+    }
+
+    @Override
+    public boolean isFinished() {
+
+        return target.minus(
+                drive.getPose().getTranslation()
+        ).getNorm() <= AutoConstants.kPositionTolerance;
+    }
+
+    @Override
+    public void end(boolean interrupted) {
+
+        drive.stop();
     }
 }

@@ -58,6 +58,8 @@ public class RandomPointsAutoCommand extends CommandBase
     @Override
     public void initialize()
     {
+        drive.setLedStopped(false);
+        drive.setLedRunning(true);
         List<ArenaPoint> order = new ArrayList<>(Arrays.asList(ArenaPoint.values()));
         Collections.shuffle(order, random);
 

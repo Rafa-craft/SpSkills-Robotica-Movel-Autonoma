@@ -30,7 +30,7 @@ public class GarraAbreCmd extends CommandBase {
   // Called every time the scheduler runs while the command is scheduled.
   @Override
   public void execute() {
-    garraSubsystem.setMotorGarra();
+    garraSubsystem.setMotorGarra(0.5);
   }
 
   // Called once the command ends or is interrupted.

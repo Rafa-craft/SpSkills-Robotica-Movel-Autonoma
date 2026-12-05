@@ -7,6 +7,7 @@
 
 package frc.robot;
 
+import com.studica.frc.Titan;
 
 import edu.wpi.first.wpilibj.GenericHID;
 import edu.wpi.first.wpilibj.Joystick;
@@ -16,18 +17,24 @@ import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandBase;
+import edu.wpi.first.wpilibj2.command.CommandGroupBase;
 import edu.wpi.first.wpilibj2.command.InstantCommand;
 import edu.wpi.first.wpilibj2.command.RunCommand;
 import edu.wpi.first.wpilibj2.command.button.JoystickButton;
+import edu.wpi.first.wpilibj2.command.button.Trigger;
 import frc.robot.Constants.OIConstants;
+import frc.robot.Constants.PanelConstants;
+import frc.robot.commands.BlinkLed;
 //import frc.robot.commands.AligmentToWallCmd;
 import frc.robot.commands.DriveDistanceCommand;
 import frc.robot.commands.DriveToPointAvoidCommand;
 import frc.robot.commands.SquareAutoCommand;
 import frc.robot.commands.RandomPointsAutoCommand;
 import frc.robot.commands.WaypointAutoCommand;
+import frc.robot.subsystems.ControlPanelSubsystem;
 import frc.robot.subsystems.LidarSubsystem;
 import frc.robot.subsystems.OmnidriveSubsystem;
+//import sun.security.util.DisabledAlgorithmConstraints;
 
 
 /**
@@ -38,18 +45,27 @@ import frc.robot.subsystems.OmnidriveSubsystem;
  */
 public class RobotContainer 
 {
+  private final Titan titan = new Titan(Constants.kTitanCanId);
+
   // The robot's subsystems and commands are defined here...
-  private final OmnidriveSubsystem driveSubsystem = new OmnidriveSubsystem();
+  private final OmnidriveSubsystem driveSubsystem = new OmnidriveSubsystem(titan);
 
   private final LidarSubsystem lidarSubsystem = new LidarSubsystem();
 
   private final Joystick joystick = new Joystick(OIConstants.kJoystickPort);
+  
+  public  ControlPanelSubsystem controlPanelSubsystem;
 
   //Declare all commands here
   private final DriveDistanceCommand driveDistanceCommand = new DriveDistanceCommand(driveSubsystem,0.0,  0.0, 0.0);
 
   private final SquareAutoCommand squareAutoCommand = new SquareAutoCommand(driveSubsystem);
 
+  private final BlinkLed blinkLed;
+
+  //private final SequenctialPointsAutoCommand sequenctialPointsAutoCommand = new SequenctialPointsAutoCommand(driveSubsystem, lidarSubsystem, controlPanelSubsystem);
+
+  
   //private final AligmentToWallCmd aligmentToWallCmd = new AligmentToWallCmd(lidarSubsystem, driveSubsystem);
 
   private final SendableChooser<Command> autoChooser;
@@ -60,27 +76,25 @@ public class RobotContainer
   public RobotContainer() 
   {
     
-    
+    controlPanelSubsystem = new ControlPanelSubsystem();
     // Configure the button bindings
-    
+    blinkLed = new BlinkLed(driveSubsystem);
+
     autoChooser = new SendableChooser<>();
     
     configureButtonBindings();
     
-    
-    
     configureDefaultCommands();
     
   }
-  
-  /**
-   * Zona morta com reescalonamento: abaixo do limiar devolve 0, acima disso
-   * o valor volta a variar de 0 ate 1 (sem degrau na saida do joystick).
-   *
-   * @param value    leitura bruta do eixo (-1.0 a 1.0)
+  /*  
+     * Zona morta com reescalonamento: abaixo do limiar devolve 0, acima disso
+    * o valor volta a variar de 0 ate 1 (sem degrau na saida do joystick).
+     *
+    * @param value    leitura bruta do eixo (-1.0 a 1.0)
    * @param deadband largura da zona morta (0.0 a 1.0)
    * @return valor filtrado e reescalonado
-   */
+
   private static double applyDeadband(double value, double deadband) 
   {
     if (Math.abs(value) > deadband) 
@@ -88,7 +102,8 @@ public class RobotContainer
       return (value - Math.copySign(deadband, value)) / (1.0 - deadband);
     }
     return 0.0;
-  }
+  } 
+  */
 
   /**
    * Use this method to define your button->command mappings.  Buttons can be created by
@@ -110,38 +125,31 @@ public class RobotContainer
     autoChooser.setDefaultOption("Autonomous None", new InstantCommand());
     
     // Gatilho do joystick: zera a referencia de campo (heading atual vira 0 graus)
-    new JoystickButton(joystick, OIConstants.kResetGyroButton).whenPressed(new InstantCommand(driveSubsystem::resetHeading));
-
-    JoystickButton ligaMotorDrive = new JoystickButton(joystick, XboxController.Button.kBumperRight.value);
-    JoystickButton desligaMotorDrive = new JoystickButton(joystick, XboxController.Button.kBumperLeft.value);
-    JoystickButton alinhamento = new JoystickButton(joystick, XboxController.Button.kStickRight.value);
+    //new JoystickButton(joystick, OIConstants.kResetGyroButton).whenPressed(new InstantCommand(driveSubsystem::resetHeading));
+    //JoystickButton ligaMotorDrive = new JoystickButton(joystick, XboxController.Button.kBumperRight.value);
+   
     
-    ligaMotorDrive.whenPressed(new RunCommand(()-> lidarSubsystem.startScan(), lidarSubsystem));
-    desligaMotorDrive.whenPressed(new RunCommand(()-> lidarSubsystem.stopScan(), lidarSubsystem));
-    Translation2d pose = new Translation2d(1.0, 0.0);
-    alinhamento.whenPressed(new DriveToPointAvoidCommand(driveSubsystem, lidarSubsystem, pose ));
+    //ligaMotorDrive.whenPressed(new RunCommand(()-> lidarSubsystem.startScan(), lidarSubsystem));
+
+    //new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new RunCommand(() -> driveSubsystem.driveRobotOriented(0.0, 0.5, 0.0), driveSubsystem));
+    new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new DriveDistanceCommand(driveSubsystem,0.0, 0.5, 0.5));
+    new Trigger(()-> controlPanelSubsystem.getStopButton()).whenActive(new InstantCommand(() -> driveSubsystem.resetHeading(), driveSubsystem));
+   // new Trigger(()->driveSubsystem.isAtSpeedDrive()).whenActive(elevatorSubsystem.ligaElevador());
 
    // autoChooser.addOption("Turn", new AligmentToWallCmd(lidarSubsystem, driveSubsystem));
     autoChooser.addOption("Auto 1", new DriveDistanceCommand(driveSubsystem, 1, -1, 0.2));
     autoChooser.addOption("Auto 2", new SquareAutoCommand(driveSubsystem));
     autoChooser.addOption("Auto 3 - 3 coordenadas", new WaypointAutoCommand(driveSubsystem, lidarSubsystem));
     autoChooser.addOption("Auto 4 - sorteio A/B/C/D", new RandomPointsAutoCommand(driveSubsystem, lidarSubsystem));
+   // autoChooser.addOption("Auto 5 - sequencia A/B/C/D", new SequenctialPointsAutoCommand(driveSubsystem, lidarSubsystem, controlPanelSubsystem));
   }
 
 
 
   private void configureDefaultCommands() 
   {
-    driveSubsystem.setDefaultCommand(
-        new RunCommand(
-            () -> driveSubsystem.driveFieldOriented(
-                                applyDeadband(joystick.getX(), OIConstants.kDeadband),
-                                applyDeadband(joystick.getY(), OIConstants.kDeadband),
-                                applyDeadband(joystick.getZ(), OIConstants.kDeadband)
-            ),
-            driveSubsystem
-        )
-    );
+    //controlPanelSubsystem.setDefaultCommand(new InstantCommand(() -> controlPanelSubsystem.setLeds(true, false), controlPanelSubsystem));
+    driveSubsystem.setDefaultCommand(new RunCommand(()-> driveSubsystem.stopMotors(), driveSubsystem));
   }
 
 
@@ -153,6 +161,6 @@ public class RobotContainer
   public Command getAutonomousCommand() 
   {
     
-    return autoChooser.getSelected();
+    return null;
   }
 }

@@ -1,0 +1,5 @@
+ficha_poker
+peca_dama
+objeto_3
+objeto_4
+objeto_5

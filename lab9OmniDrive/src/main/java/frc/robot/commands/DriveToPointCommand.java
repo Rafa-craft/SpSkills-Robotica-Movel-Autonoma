@@ -50,6 +50,8 @@ public class DriveToPointCommand extends CommandBase
     @Override
     public void initialize()
     {
+        drive.setLedStopped(false);
+        drive.setLedRunning(true);
         // Mantem o rumo que o robo tinha ao receber o comando. Nao zera
         // encoder nem pose: o alvo e absoluto e depende da odometria continuar
         // valendo entre um ponto e o proximo.

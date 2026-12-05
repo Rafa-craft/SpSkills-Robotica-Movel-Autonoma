@@ -1,0 +1,89 @@
+import cv2
+import os
+
+# Defina suas 5 classes aqui (teclas 1 a 5)
+CLASSES = ["ficha_poker", "peca_dama", "objeto_3", "objeto_4", "objeto_5"]
+PASTA_SAIDA = "dataset_yolo"
+os.makedirs(f"{PASTA_SAIDA}/images", exist_ok=True)
+os.makedirs(f"{PASTA_SAIDA}/labels", exist_ok=True)
+
+with open(f"{PASTA_SAIDA}/classes.txt", "w") as f:
+    f.write("\n".join(CLASSES))
+
+cap = cv2.VideoCapture(0)
+img_id = len(os.listdir(f"{PASTA_SAIDA}/images")) + 1
+classe_atual = 0
+caixas = []
+desenhando = False
+ix, iy = -1, -1
+frame_congelado = None
+
+def mouse_callback(event, x, y, flags, param):
+    global ix, iy, desenhando, caixas, frame_congelado
+    if frame_congelado is None:
+        return
+    if event == cv2.EVENT_LBUTTONDOWN:
+        desenhando = True
+        ix, iy = x, y
+    elif event == cv2.EVENT_LBUTTONUP:
+        desenhando = False
+        x1, y1 = min(ix, x), min(iy, y)
+        x2, y2 = max(ix, x), max(iy, y)
+        if x2 - x1 > 5 and y2 - y1 > 5:
+            caixas.append((classe_atual, x1, y1, x2, y2))
+
+cv2.namedWindow("Captura + Rotulagem YOLO")
+cv2.setMouseCallback("Captura + Rotulagem YOLO", mouse_callback)
+
+print("CONTROLES: [ESPAÇO] Tirar Foto | [1-5] Mudar Classe | [Z] Desfazer | [S] Salvar e Voltar | [ESC] Sair")
+
+while True:
+    if frame_congelado is None:
+        ret, frame = cap.read()
+        if not ret:
+            break
+        display = frame.copy()
+        cv2.putText(display, "AO VIVO - Aperte ESPACO para fotografar", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+    else:
+        display = frame_congelado.copy()
+        h, w, _ = display.shape
+        for cls_id, x1, y1, x2, y2 in caixas:
+            cv2.rectangle(display, (x1, y1), (x2, y2), (255, 0, 0), 2)
+            cv2.putText(display, CLASSES[cls_id], (x1, y1 - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 0, 0), 2)
+        
+        status = f"CONGELADO | Classe [{classe_atual+1}]: {CLASSES[classe_atual]} | [S] Salvar [C] Cancelar"
+        cv2.putText(display, status, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+
+    cv2.imshow("Captura + Rotulagem YOLO", display)
+    key = cv2.waitKey(1) & 0xFF
+
+    if key == 27: # ESC
+        break
+    elif key == 32 and frame_congelado is None: # ESPAÇO congela
+        frame_congelado = frame.copy()
+        caixas = []
+    elif ord('1') <= key <= ord('5'): # Troca classe
+        classe_atual = key - ord('1')
+    elif key == ord('z') and caixas: # Desfaz última caixa
+        caixas.pop()
+    elif key == ord('c') and frame_congelado is not None: # Cancela foto
+        frame_congelado = None
+        caixas = []
+    elif key == ord('s') and frame_congelado is not None: # Salva imagem e .txt YOLO
+        h, w, _ = frame_congelado.shape
+        nome_base = f"img_{img_id:04d}"
+        cv2.imwrite(f"{PASTA_SAIDA}/images/{nome_base}.jpg", frame_congelado)
+        with open(f"{PASTA_SAIDA}/labels/{nome_base}.txt", "w") as f:
+            for cls_id, x1, y1, x2, y2 in caixas:
+                xc = ((x1 + x2) / 2) / w
+                yc = ((y1 + y2) / 2) / h
+                bw = (x2 - x1) / w
+                bh = (y2 - y1) / h
+                f.write(f"{cls_id} {xc:.6f} {yc:.6f} {bw:.6f} {bh:.6f}\n")
+        print(f"Salvo {nome_base} com {len(caixas)} objetos.")
+        img_id += 1
+        frame_congelado = None
+        caixas = []
+
+cap.release()
+cv2.destroyAllWindows()

@@ -45,9 +45,12 @@ public class WaypointAutoCommand extends SequentialCommandGroup
      */
     private static final Translation2d[] WAYPOINTS =
     {
-        new Translation2d(1.00, 0.00),  // P1: 1 m para a frente
-        new Translation2d(1.00, 0.80),  // P2: 80 cm para a esquerda
-        new Translation2d(1.80, 0.80)   // P3: mais 80 cm para a frente
+        new Translation2d(0.80, 0.00),  // P1: 1 m para a frente
+        new Translation2d(0.80, 0.70),  // P1: 1 m para a frente
+        new Translation2d(1.00, 0.70),  // P2: 80 cm para a esquerda
+       // new Translation2d(1.00, 1.50)  // P2: 80 cm para a esquerda
+          // P2: 80 cm para a esquerda
+        //new Translation2d(0.80, -1.20)   // P3: mais 80 cm para a frente
     };
 
     public WaypointAutoCommand(OmnidriveSubsystem drive, LidarSubsystem lidar)
@@ -57,7 +60,7 @@ public class WaypointAutoCommand extends SequentialCommandGroup
         // medidas a partir de onde o robo foi ligado, nao de onde ele esta
         // agora. Usa resetOdometry (nao resetHeading) de proposito: mexer na
         // pose nao exige zerar a IMU, o offset interno cuida disso.
-        addCommands(new InstantCommand(drive::resetOdometry));
+        addCommands(new InstantCommand(drive::resetHeading));
 
         for (int i = 0; i < WAYPOINTS.length; i++)
         {
@@ -65,6 +68,7 @@ public class WaypointAutoCommand extends SequentialCommandGroup
 
             // Pausa em cada ponto, inclusive no ultimo: da tempo de ler a pose
             // no dashboard e conferir se o robo chegou onde devia
+            addCommands(new AlignToWallCommand(drive, lidar));
             addCommands(pause(drive));
         }
 

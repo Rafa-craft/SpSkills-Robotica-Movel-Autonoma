@@ -51,6 +51,8 @@ public class DriveDistanceCommand extends CommandBase
     @Override
     public void initialize() 
     {
+        drive.setLedStopped(false);
+        drive.setLedRunning(true);
         drive.resetEncoders();
         startHeading = drive.getHeading();
     }

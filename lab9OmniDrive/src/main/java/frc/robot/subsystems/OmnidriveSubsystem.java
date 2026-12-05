@@ -8,6 +8,7 @@ import com.kauailabs.navx.frc.AHRS;
 import com.studica.frc.Titan;
 
 import edu.wpi.first.networktables.NetworkTableEntry;
+import edu.wpi.first.wpilibj.DigitalOutput;
 import edu.wpi.first.wpilibj.SPI;
 import edu.wpi.first.wpilibj.SlewRateLimiter;
 import edu.wpi.first.wpilibj.controller.PIDController;
@@ -21,13 +22,14 @@ import edu.wpi.first.wpilibj.shuffleboard.ShuffleboardTab;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import frc.robot.Constants;
 import frc.robot.Constants.DriveConstants;
+import frc.robot.Constants.PanelConstants;
 
 public class OmnidriveSubsystem extends SubsystemBase 
 {
 /**
  * Declare the main Titan object
  */
-    private final Titan titan0;
+    //private final Titan titan0;
 
 /**
  * Declare the motors of each Titan
@@ -75,32 +77,41 @@ public class OmnidriveSubsystem extends SubsystemBase
     private final SimpleMotorFeedforward ff3 = new SimpleMotorFeedforward(DriveConstants.kS, DriveConstants.kV);
 
 
+     // LEDs
+    //private final DigitalOutput stopLed;
+        
+    private final DigitalOutput resetLed;
+   
+    private final DigitalOutput greenLed;
+        
+    private final DigitalOutput redLed;
+      
     private final Odometry odometry = new Odometry();
 
-    public OmnidriveSubsystem() 
+    public OmnidriveSubsystem(Titan titan) 
     {
         /**
          * Create the main Titan instances
          */
-        titan0 = new Titan(DriveConstants.kTitanCanId);
+        titan = new Titan(Constants.kTitanCanId);
         
 
         /**
          * Get motor instances and assign to objects
          */
        
-        motor1 = titan0.getMotor(DriveConstants.kMotor1Channel); 
-        motor2 = titan0.getMotor(DriveConstants.kMotor2Channel);
-        motor3 = titan0.getMotor(DriveConstants.kMotor3Channel);
+        motor1 = titan.getMotor(DriveConstants.kMotor1Channel); 
+        motor2 = titan.getMotor(DriveConstants.kMotor2Channel);
+        motor3 = titan.getMotor(DriveConstants.kMotor3Channel);
 
         
 
         /**
          * Get encoder instances and assign to objects
          */
-        encoder1 = titan0.getEncoder( DriveConstants.kEncoder1Channel,DriveConstants.kEncoderDistancePerTick);
-        encoder2 = titan0.getEncoder(DriveConstants.kEncoder2Channel,DriveConstants.kEncoderDistancePerTick);
-        encoder3 = titan0.getEncoder(DriveConstants.kEncoder3Channel,DriveConstants.kEncoderDistancePerTick);
+        encoder1 = titan.getEncoder(DriveConstants.kEncoder1Channel,DriveConstants.kEncoderDistancePerTick);
+        encoder2 = titan.getEncoder(DriveConstants.kEncoder2Channel,DriveConstants.kEncoderDistancePerTick);
+        encoder3 = titan.getEncoder(DriveConstants.kEncoder3Channel,DriveConstants.kEncoderDistancePerTick);
 
         encoder1.setReverseDirection();
         encoder2.setReverseDirection();
@@ -112,6 +123,10 @@ public class OmnidriveSubsystem extends SubsystemBase
 
         // Inicializa a navX IMU na porta MXP da placa VMX-pi
         ahrs = new AHRS(SPI.Port.kMXP);
+        greenLed = new DigitalOutput(PanelConstants.kGreenLedDio);
+        redLed = new DigitalOutput(PanelConstants.kRedLedDio);
+        resetLed =  new DigitalOutput(PanelConstants.kResetLedDio);
+
         //resetHeading();
     }
 
@@ -275,7 +290,7 @@ public class OmnidriveSubsystem extends SubsystemBase
     {
         double speed = encoder1.getSpeed();
         if(speed <= -372.23){
-            speed += 655.36;
+            speed += 655.39;
         }
         
         return speed * 100 ;
@@ -284,7 +299,7 @@ public class OmnidriveSubsystem extends SubsystemBase
     {
         double speed = encoder2.getSpeed();
         if(speed >= 372.23){
-            speed -= 655.36;
+            speed -= 655.39;
         }
         
         return speed * 100 ;
@@ -293,7 +308,7 @@ public class OmnidriveSubsystem extends SubsystemBase
     {
         double speed = encoder3.getSpeed();
         if(speed >= 372.23){
-            speed -= 655.36;
+            speed -= 655.35;
         }
         
         return speed * 100 ;
@@ -378,4 +393,29 @@ public class OmnidriveSubsystem extends SubsystemBase
         zLimiter.reset(0.0);
     }
 
+    public void setLedRunning(Boolean on)
+    {
+        greenLed.set(on);
+    }
+    public void setLedStopped(Boolean on)
+    {
+        redLed.set(on);
+
+    }
+    public void setLedReset(Boolean on)
+    {
+        resetLed.set(on);
+    }
+
+    public void stopMotors()
+    {
+        setLedStopped(true);
+        setLedRunning(false);
+        motor1.stopMotor();
+        motor2.stopMotor();
+        motor3.stopMotor();
+        //return new ParallelCommandGroup(new RunCommand(()-> this.setLedStopped(red), this),
+        
+        //           new RunCommand(() -> this.setLedRunning(green), this));
+    }
 }

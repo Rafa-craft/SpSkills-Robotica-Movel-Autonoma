@@ -15,7 +15,7 @@ public class GarraSubsystem extends SubsystemBase
     private Titan.Encoder ecoderGarra; 
     public GarraSubsystem(Titan titan){
         motorGarra = titan.getMotor(GarraConstants.M2);
-        ecoderGarra = titan.getEncoder(GarraConstants.kencoder2Channel,GarraConstants.wheelDistPerTick );
+        ecoderGarra = titan.getEncoder(GarraConstants.kencoder2Channel,GarraConstants.wheelDistPerTick);
 
     }
 
@@ -27,12 +27,12 @@ public class GarraSubsystem extends SubsystemBase
 
     public Command ligaGarra()
     {
-      return new RunCommand(() -> this.setMotorGarra(), this);
+      return new RunCommand(() -> this.setMotorGarra(0.5), this);
     }
 
-    public void setMotorGarra()
+    public void setMotorGarra(double speed)
     {
-        motorGarra.set(0.5);
+        motorGarra.set(speed);
     }
 
     public void stopMotorGarra()

@@ -131,6 +131,144 @@ public double getWallAlignmentTurnOutput() {
   }
 
   /**
+ * Obtém a leitura mais recente do LiDAR.
+ */
+private LidarMini.ScanData getCurrentScanData() {
+  if (!scanning) {
+      return null;
+  }
+
+  scanData = lidarMini.getData();
+  return scanData;
+}
+
+/**
+* Verifica se o LiDAR está fornecendo dados.
+*/
+public boolean hasScanData() {
+  return getCurrentScanData() != null;
+}
+
+/**
+* Normaliza um ângulo para o intervalo de 0 a 359 graus.
+*/
+private static int normalizeLidarAngle(double angle) {
+  int normalized = (int) Math.round(angle) % 360;
+
+  if (normalized < 0) {
+      normalized += 360;
+  }
+
+  return normalized;
+}
+
+/**
+* Retorna a menor distância encontrada em um setor angular.
+*
+* @param centerAngleDegrees centro do setor
+* @param halfWidthDegrees metade da abertura do setor
+* @return menor distância em metros ou -1 se não houver leituras suficientes
+*/
+public double getMinimumDistanceInSector(
+      double centerAngleDegrees,
+      int halfWidthDegrees) {
+
+  LidarMini.ScanData data = getCurrentScanData();
+
+  if (data == null) {
+      return -1.0;
+  }
+
+  double minimumDistance = Double.POSITIVE_INFINITY;
+  int validSamples = 0;
+
+  for (int offset = -halfWidthDegrees;
+       offset <= halfWidthDegrees;
+       offset += LidarConstants.kSectorSampleStepDegrees) {
+
+      int angle = normalizeLidarAngle(
+              centerAngleDegrees + offset
+      );
+
+      double distance = getDistanceMeters(
+              data,
+              angle,
+              LidarConstants.kRayToleranceDegrees
+      );
+
+      if (distance < LidarConstants.kMinValidMeters) {
+          continue;
+      }
+
+      minimumDistance = Math.min(
+              minimumDistance,
+              distance
+      );
+
+      validSamples++;
+  }
+
+  if (validSamples < LidarConstants.kMinimumValidSectorSamples) {
+      return -1.0;
+  }
+
+  return minimumDistance;
+}
+
+/**
+* Calcula a distância média de um setor angular.
+* Leituras muito distantes são limitadas para evitar
+* que uma leitura extrema domine a comparação.
+*
+* @return distância média em metros ou -1 se não houver dados suficientes
+*/
+public double getAverageDistanceInSector(
+      double centerAngleDegrees,
+      int halfWidthDegrees) {
+
+  LidarMini.ScanData data = getCurrentScanData();
+
+  if (data == null) {
+      return -1.0;
+  }
+
+  double sum = 0.0;
+  int validSamples = 0;
+
+  for (int offset = -halfWidthDegrees;
+       offset <= halfWidthDegrees;
+       offset += LidarConstants.kSectorSampleStepDegrees) {
+
+      int angle = normalizeLidarAngle(
+              centerAngleDegrees + offset
+      );
+
+      double distance = getDistanceMeters(
+              data,
+              angle,
+              LidarConstants.kRayToleranceDegrees
+      );
+
+      if (distance < LidarConstants.kMinValidMeters) {
+          continue;
+      }
+
+      sum += Math.min(
+              distance,
+              LidarConstants.kDecisionDistanceMeters
+      );
+
+      validSamples++;
+  }
+
+  if (validSamples < LidarConstants.kMinimumValidSectorSamples) {
+      return -1.0;
+  }
+
+  return sum / validSamples;
+}
+
+  /**
    * Vetor de repulsão no referencial do ROBÔ (mesmos eixos de driveRobotOriented), apontando
    * para longe dos obstáculos mais perto que safeDistanceMeters. O módulo vai de 0 (nada por
    * perto) até 1 (encostado). Retorna zero se o LiDAR não estiver escaneando.
@@ -142,41 +280,60 @@ public double getWallAlignmentTurnOutput() {
    * @return vetor de repulsão, módulo de 0 a 1
    */
   public Translation2d getRepulsionVector(double safeDistanceMeters) {
+
     if (!scanning) {
-      return new Translation2d();
+        return new Translation2d();
     }
+
     scanData = lidarMini.getData();
+
     if (scanData == null) {
-      return new Translation2d();
+        return new Translation2d();
     }
 
     double sumX = 0.0;
     double sumY = 0.0;
-    int rays = 0;
 
-    for (int angle = 0; angle < 360; angle += LidarConstants.kRayStepDegrees) {
-      rays++;
-      double distance = getDistanceMeters(scanData, angle, LidarConstants.kRayToleranceDegrees);
+    for (int angle = 0;
+         angle < 360;
+         angle += LidarConstants.kRayStepDegrees) {
 
-      // Leitura inválida, colada no sensor (corpo do robô) ou fora da zona de segurança
-      if (distance < LidarConstants.kMinValidMeters || distance >= safeDistanceMeters) {
-        continue;
-      }
+        double distance = getDistanceMeters(
+            scanData,
+            angle,
+            LidarConstants.kRayToleranceDegrees
+        );
 
-      // 0 na borda da zona de segurança, 1 encostado
-      double strength = (safeDistanceMeters - distance) / safeDistanceMeters;
-      Translation2d toObstacle = lidarAngleToRobotDirection(angle);
+        if (distance < LidarConstants.kMinValidMeters ||
+            distance >= safeDistanceMeters) {
+            continue;
+        }
 
-      // Subtrai: o empurrão é na direção OPOSTA ao obstáculo
-      sumX -= toObstacle.getX() * strength;
-      sumY -= toObstacle.getY() * strength;
+        // Quanto mais próximo o obstáculo,
+        // maior será a força de repulsão.
+        double strength =
+            (safeDistanceMeters - distance) / safeDistanceMeters;
+
+        Translation2d obstacleDirection =
+            lidarAngleToRobotDirection(angle);
+
+        // Força contrária à posição do obstáculo.
+        sumX -= obstacleDirection.getX() * strength;
+        sumY -= obstacleDirection.getY() * strength;
     }
 
-    // Normaliza pelo número de raios (4/rays faz uma parede reta encostada chegar perto de 1)
-    Translation2d repulsion = new Translation2d(sumX, sumY).times(4.0 / rays);
+    Translation2d repulsion =
+        new Translation2d(sumX, sumY);
+
+    // Limita a força resultante ao intervalo de 0 a 1.
     double norm = repulsion.getNorm();
-    return (norm > 1.0) ? repulsion.div(norm) : repulsion;
-  }
+
+    if (norm > 1.0) {
+        repulsion = repulsion.div(norm);
+    }
+
+    return repulsion;
+ }
 
   /** Distância em metros no ângulo pedido; 0.0 quando a leitura é inválida. */
   private static double getDistanceMeters(
@@ -209,5 +366,75 @@ public double getWallAlignmentTurnOutput() {
     SmartDashboard.putNumber("Lidar/Dist 180 graus (m)", getDistanceMeters(scanData, 180, 3));
     SmartDashboard.putNumber("Lidar/Dist 270 graus (m)", getDistanceMeters(scanData, 270, 3));
   }
+
+  /**
+ * Retorna as distâncias médias da parede à frente.
+ *
+ * Índices:
+ * [0] = esquerda (75 graus)
+ * [1] = direita  (105 graus)
+ * [2] = centro   (90 graus)
+ *
+ * Valores inválidos retornam -1.
+ */
+public double[] getFrontWallAlignmentMeasurements() {
+
+  if (!scanning) {
+      return new double[] {-1.0, -1.0, -1.0};
+  }
+
+  scanData = lidarMini.getData();
+
+  if (scanData == null) {
+      return new double[] {-1.0, -1.0, -1.0};
+  }
+
+  double left = getAverageWallDistance(
+      scanData,
+      (int) LidarConstants.kAnglePlusXDegrees - LidarConstants.kWallAngleOffsetDegrees
+  );
+
+  double right = getAverageWallDistance(
+      scanData,
+      (int) LidarConstants.kAnglePlusXDegrees + LidarConstants.kWallAngleOffsetDegrees
+  );
+
+  double center = getDistanceMeters(scanData, (int) LidarConstants.kAnglePlusXDegrees, 3);
+
+  return new double[] {left, right, center};
+}
+
+/**
+* Calcula a média de três raios próximos ao ângulo central.
+*/
+private double getAverageWallDistance(
+  LidarMini.ScanData data,
+  int centerAngle) {
+
+  double sum = 0.0;
+  int validSamples = 0;
+
+  for (int offset = -LidarConstants.kWallSectorHalfWidthDegrees;
+       offset <= LidarConstants.kWallSectorHalfWidthDegrees;
+       offset += 5) {
+
+      int angle = (centerAngle + offset + 360) % 360;
+
+      double distance = getDistanceMeters(data, angle, 2);
+
+      if (distance >= LidarConstants.kWallMinDistanceMeters
+          && distance <= LidarConstants.kWallMaxDistanceMeters) {
+
+          sum += distance;
+          validSamples++;
+      }
+  }
+
+  if (validSamples < 2) {
+      return -1.0;
+  }
+
+  return sum / validSamples;
+}
 
 }

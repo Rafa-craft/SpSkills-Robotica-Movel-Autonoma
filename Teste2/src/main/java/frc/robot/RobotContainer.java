@@ -7,6 +7,8 @@
 
 package frc.robot;
 
+import java.util.ResourceBundle.Control;
+
 import com.studica.frc.Titan;
 
 //java imports
@@ -31,6 +33,7 @@ import frc.robot.commands.DriveMotor;
 import frc.robot.commands.ElevadorNaPosicaoCmd;
 import frc.robot.commands.PIDControlerCmd;
 import frc.robot.commands.ResetMotors;
+import frc.robot.subsystems.ControlPanelSubsystem;
 //Subsystem imports
 import frc.robot.subsystems.DriveTrainSubsystem;
 import frc.robot.subsystems.ElevatorSubsystem;
@@ -49,6 +52,7 @@ public class RobotContainer
   private final DriveTrainSubsystem driveSubsystem;
   private final GarraSubsystem garraSubsystem;
   private final ElevatorSubsystem elevatorSubsystem;
+  public static ControlPanelSubsystem controlPanelSubsystem;
   
   private final SimpleDrive simpleDrive; 
   private final AutoCommand autoCommand;
@@ -79,6 +83,8 @@ public class RobotContainer
     driveSubsystem = new DriveTrainSubsystem(titan);
     garraSubsystem = new GarraSubsystem(titan);
     elevatorSubsystem = new ElevatorSubsystem(titan);
+
+    controlPanelSubsystem = new ControlPanelSubsystem();
 
 
      /**
@@ -119,8 +125,8 @@ public class RobotContainer
     JoystickButton ligaMotorDrive = new JoystickButton(joystick, XboxController.Button.kA.value);
     JoystickButton resetMotorsButton = new JoystickButton(joystick, XboxController.Button.kB.value);
 
-    ligaMotorDrive.whileHeld(new RunCommand( ()-> driveSubsystem.setMotorSpeed(0.025), driveSubsystem));
-    resetMotorsButton.whileHeld(new RunCommand( ()-> driveSubsystem.setMotorSpeed(-1.0), driveSubsystem));
+    ligaMotorDrive.whileHeld(new RunCommand( ()-> garraSubsystem.setMotorGarra(0.5), garraSubsystem));
+    resetMotorsButton.whileHeld(new RunCommand( ()->garraSubsystem.setMotorGarra(-0.5), garraSubsystem));
 
     
     

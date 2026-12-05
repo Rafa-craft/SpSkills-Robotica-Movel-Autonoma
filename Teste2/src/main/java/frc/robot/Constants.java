@@ -118,5 +118,20 @@ public final class Constants
         public static final double kA = 0.0;
 
     }
+    public static final class PanelConstants {
+
+        // ENTRADAS - exemplo de endereçamento lógico
+        public static final int kEmergencyStopDio = 10;
+        public static final int kStopButtonDio = 9;
+        public static final int kResetButtonDio = 18;
+        public static final int kStartButtonDio = 11;
+    
+        // SAÍDAS - exemplo de endereçamento lógico
+        public static final int kResetLedDio = 14;
+        public static final int kStopLedDio = 19;
+        public static final int kStartLedDio = 14;
+        public static final int kGreenLedDio = 16;
+        public static final int kRedLedDio = 15;
+    }
 }
     
