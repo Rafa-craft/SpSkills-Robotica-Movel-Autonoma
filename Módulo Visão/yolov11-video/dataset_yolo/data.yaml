@@ -1,0 +1,12 @@
+#path: C:\Users\rafae\OneDrive\Documentos\SPskills\GitHub\Módulo Visão\yolov11-video\dataset_yolo
+#train: images/train
+#val: images/val
+
+
+#nc: 3
+
+names: 
+  Objeto_1
+  Objeto_2
+  Objeto_3
+

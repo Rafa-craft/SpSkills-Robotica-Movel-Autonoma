@@ -25,10 +25,11 @@ public class OMSsubsystem extends SubsystemBase {
   private final Titan.Encoder elevatorEncoder;
   //Servos
   private final Servo grapper;
+  private final Servo neckServo;
 
   //Sensores de Fim de Curso (Portas DIO da VMX-pi)
-  private final DigitalInput bottomLimitSwitch;
-  private final DigitalInput topLimitSwitch;
+  private DigitalInput bottomLimitSwitch;
+  private DigitalInput topLimitSwitch;
 
   // 3. Controle de Posição e Gravidade
   private final PIDController pid = new PIDController(OMSConstants.kP, OMSConstants.kI, OMSConstants.kD);
@@ -42,6 +43,7 @@ public class OMSsubsystem extends SubsystemBase {
     elevatorEncoder = titan.getEncoder(OMSConstants.kEncoder4Channel,OMSConstants.kMetersPerTick);
     
     grapper = new Servo(OMSConstants.KGrapperChannel);
+    neckServo = new Servo(OMSConstants.KneckServoChannel);
 
     bottomLimitSwitch = new DigitalInput(OMSConstants.bottomLimitSwitch);
     topLimitSwitch = new DigitalInput(OMSConstants.topLimitSwitch);
@@ -52,12 +54,12 @@ public class OMSsubsystem extends SubsystemBase {
         // Auto-calibração: toda vez que encostar no fim de curso de baixo, zera o encoder!
         if (isAtBottom()) {
             elevatorEncoder.reset();
-        }
+        } 
 
         // Telemetria para acompanhar no SmartDashboard
         SmartDashboard.putNumber("Elevador/Altura (m)", getHeightMeters());
         SmartDashboard.putBoolean("Elevador/Fim de Curso Inferior", isAtBottom());
-        SmartDashboard.putBoolean("Elevador/Fim de Curso Superior", isAtTop());
+        SmartDashboard.putBoolean("Elevador/Fim de Curso Superior", isAtTop()); 
     }
 
   public void setVoltage(double volts) 
@@ -71,7 +73,7 @@ public class OMSsubsystem extends SubsystemBase {
     if (isAtTop() && volts > 0) {
         elevatorMotor.stopMotor();
         return;
-    }
+    } 
     elevatorMotor.setVoltage(volts);
   }
   /**
@@ -97,7 +99,7 @@ public class OMSsubsystem extends SubsystemBase {
 
   public boolean isAtTop() {
     return !topLimitSwitch.get();
-  }
+  } 
 
   public void stop() {
     elevatorMotor.stopMotor();
@@ -112,6 +114,10 @@ public class OMSsubsystem extends SubsystemBase {
   public void setGrapperPosition(double pos)
   {
     grapper.set(pos);
-  }
+  } 
+  public void setNeckServoPosition(double pos)
+  {
+    neckServo.set(pos);
+  } 
 
 }

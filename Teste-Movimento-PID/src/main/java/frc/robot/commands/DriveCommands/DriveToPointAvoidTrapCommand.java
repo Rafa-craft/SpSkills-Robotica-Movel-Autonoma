@@ -458,7 +458,7 @@ public class DriveToPointAvoidTrapCommand extends CommandBase {
                 );
 
         return normalizeDegrees(
-                90.0 - robotAngleDegrees
+                -robotAngleDegrees
         );
     }
 

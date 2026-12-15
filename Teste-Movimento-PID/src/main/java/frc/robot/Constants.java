@@ -42,7 +42,7 @@ public final class Constants
         // CONFERIR NO HARDWARE: distancia do centro do robo ao centro de cada
         // roda, em metros. So entra na odometria, para converter o arco de
         // rotacao medido pelas rodas em radianos.
-        public static final double kRobotRadiusMeters = 0.200;
+        public static final double kRobotRadiusMeters = 0.210;
 
         // Sinal da IMU: false = getAngle() ja e anti-horario positivo, que e a
         // convencao da WPILib. Valor confirmado no robo - e o que faz o
@@ -54,7 +54,7 @@ public final class Constants
         public static final double kMaxRPM = 100.0;
 
         // Ganhos do PID de Velocidade das rodas
-        public static final double kP = 0.08;
+        public static final double kP = 0.04;
         public static final double kI = 0.000;
         public static final double kD = 0.000;
 
@@ -64,8 +64,8 @@ public final class Constants
         public static final double kSlewRateZ = 3.0;
         
         // Constantes de ganho do feedForward
-        public static final double kS = 0.85; 
-        public static final double kV = 0.06; 
+        public static final double kS = 0.8; 
+        public static final double kV = 0.11; 
     }
 
     public static final class OMSConstants 
@@ -86,6 +86,13 @@ public final class Constants
         public static final double kMetersPerTick = (2.0 * Math.PI * 0.024) / 1464.0; // ~0.000103
 
         //Servos
+        //Pescoço
+        public static final int KneckServoChannel = 12;
+        // Posições do pescoço em graus (0 a 180) ou fração (0.0 a 1.0)
+        // CALIBRE COM O SERVO SOLTO ANTES DE PRENDER NO MECANISMO!
+        public static final double kNeckRetractedAngle = 10.0;  // Recolhido ex
+        public static final double kNeckExtendedAngle  = 160.0; // Estendido ex
+
         //Garra
         public static final int KGrapperChannel = 13;
 
@@ -99,8 +106,8 @@ public final class Constants
         public static final double kG = 0.5; // Voltagem constante para segurar o peso do elevador parado
 
         //chaves fim de curso
-        public static final int topLimitSwitch = 16;
-        public static final int bottomLimitSwitch = 15;
+        public static final int topLimitSwitch = 0;
+        public static final int bottomLimitSwitch = 1;
 
          // Limites do TrapezoidProfile para o elevador
         public static final double kMaxVelocityMetersPerSec = 0.25;     // 25 cm/s
@@ -108,7 +115,7 @@ public final class Constants
         public static final double kHeightToleranceMeters = 0.01;       // 1 cm de tolerância
 
         // Alturas pré-definidas (ajuste conforme a necessidade da sua arena)
-      public static final double kHeightCollect = 0.02;  // 2 cm (coleta)
+        public static final double kHeightCollect = 0.02;  // 2 cm (coleta)
         public static final double kHeightMid     = 0.25;  // 25 cm (nível intermediário)
         public static final double kHeightHigh    = 0.45;  // 45 cm (nível alto)
     }
@@ -119,7 +126,7 @@ public final class Constants
         public static final double kSquareSideMeters = 0.50;
 
         // Velocidade de cruzeiro (fracao de kMaxRPM)
-        public static final double kDriveSpeed = 0.5;
+        public static final double kDriveSpeed = 0.6;
         // Piso de velocidade: abaixo disso o robo nao vence o atrito
         public static final double kMinDriveSpeed = 0.3;
         // Distancia final em que o robo comeca a desacelerar (metros)
@@ -151,7 +158,7 @@ public final class Constants
         // Parada em cada ponto do trajeto (segundos)
         public static final double kWaypointPauseSeconds = 3.0;
         // Rede de seguranca por ponto: cada perna desiste depois disso (segundos)
-        public static final double kWaypointTimeoutSeconds = 8.0;
+        public static final double kWaypointTimeoutSeconds = 60.0;
     }
 
     /**
@@ -160,21 +167,21 @@ public final class Constants
      */
     public static final class ArenaConstants 
     {
-        // Pose do robo quando o autonomo comeca (a odometria e ancorada aqui)
-        public static final double kStartX = 0.10;
-        public static final double kStartY = 1.20;
+        // Pose do centro do robo no inicio (coordenadas em metros no referencial da arena)
+        public static final double kStartX = 0.320;
+        public static final double kStartY = 1.450;
         public static final double kStartHeadingDegrees = 0.0;
 
         // Pontos de destino. VALORES HIPOTETICOS: troque pelos pontos reais da arena.
         // Mantenha cada ponto mais longe das paredes que LidarConstants.kSafeDistanceMeters.
-        public static final double kPointAX = 1.20;
-        public static final double kPointAY = 1.575;
-        public static final double kPointBX = 1.20;
-        public static final double kPointBY = 0.425;
-        public static final double kPointCX = 2.55;
+        public static final double kPointAX = 0.985;
+        public static final double kPointAY = 0.310;
+        public static final double kPointBX = 0.985;
+        public static final double kPointBY = 1.575;
+        public static final double kPointCX = 2.487;
         public static final double kPointCY = 1.575;
-        public static final double kPointDX = 2.90;
-        public static final double kPointDY = 0.425;
+        public static final double kPointDX = 2.886;
+        public static final double kPointDY = 0.310;
     }
 
     public static final class LidarConstants 
@@ -186,9 +193,8 @@ public final class Constants
 
         // CONFERIR NO ROBO: angulos do LiDAR (graus, a partir do zero do sensor) que
         // apontam para +x e para +y da odometria (os eixos de driveRobotOriented).
-        //   +x = direita do robo, +y = frente  -> 90.0 e   0.0 (padrao, igual ao
-        //                                         comentario do seu LidarSubsystem)
-        //   +x = frente, +y = esquerda         ->  0.0 e 270.0
+        // Convencao confirmada pelo usuario: 0 graus = frente (+X); 270 graus = esquerda (+Y).
+        // Portanto, mantenha +X em 0 graus e +Y em 270 graus.
         // Para saber qual e o seu caso, mande o robo andar para +x e veja para onde ele vai.
         public static final double kAnglePlusXDegrees = 0.0;
         public static final double kAnglePlusYDegrees = 270.0;
@@ -200,11 +206,16 @@ public final class Constants
         public static final int kRayStepDegrees = 10;
         public static final int kRayToleranceDegrees = 6;
         // Leituras menores que isso (metros) sao ignoradas: invalidas ou corpo do robo
-        public static final double kMinValidMeters = 0.05;
+        public static final double kMinValidMeters = 0.10;
+
+        // Parametros para construir o mapa de ocupacao com o LiDAR.
+        public static final int kMapRayStepDegrees = 1;
+        public static final int kMapRayToleranceDegrees = 1;
+        public static final double kMapMaxRangeMeters = 5.0;
 
         // Distancia do LiDAR (metros) a partir da qual o robo comeca a se afastar.
         // Lembre que o LiDAR mede do centro do robo: some o raio do chassi.
-        public static final double kSafeDistanceMeters = 0.35;
+        public static final double kSafeDistanceMeters = 0.37;
         // Forca da repulsao (1.0 = no encosto ela iguala a velocidade de cruzeiro; 0.0 desliga o desvio)
         public static final double kAvoidGain = 1.0;
         // Forca do empurrao lateral quando o obstaculo esta de frente
@@ -212,20 +223,20 @@ public final class Constants
         // Lateral abaixo disso e considerada "obstaculo centrado"
         public static final double kSideDeadband = 0.05;
         // Lado do desvio quando o obstaculo esta centrado: +1 ou -1
-        public static final double kDefaultDodgeSide = 0.80;
+        public static final double kDefaultDodgeSide = 0.50;
         // Dentro dessa distancia (metros) do alvo o desvio e reduzido ate zero
-        public static final double kAvoidFadeDistanceMeters = 0.10;
+        public static final double kAvoidFadeDistanceMeters = 0.20;
         
         // Distância em que começa a decisão do lado do desvio
-        public static final double kDecisionDistanceMeters = 0.40;
+        public static final double kDecisionDistanceMeters = 0.20;
 
         // Distância para considerar que o obstáculo já foi ultrapassado.
         // Deve ser maior que kDecisionDistanceMeters.
-        public static final double kObstacleReleaseDistanceMeters = 0.40;
+        public static final double kObstacleReleaseDistanceMeters = 0.35;
 
         // Distância mínima observada nos setores laterais
         // para considerar que existe espaço para passar.
-        public static final double kMinimumSideClearanceMeters = 0.40;
+        public static final double kMinimumSideClearanceMeters = 0.28;
 
         // Setores de leitura do LiDAR
         public static final int kFrontSectorHalfAngleDegrees = 15;
@@ -241,24 +252,24 @@ public final class Constants
         public static final double kSidestepSpeed = 0.50;
 
         // Deslocamento lateral mínimo antes de liberar o desvio
-        public static final double kMinSidestepMeters = 0.30;
+        public static final double kMinSidestepMeters = 0.35;
 
         // Limite máximo de deslocamento lateral da manobra
-        public static final double kMaxSidestepMeters = 0.80;
+        public static final double kMaxSidestepMeters = 2.0;
 
         // Distância mínima para considerar que a lateral passou pelo obstáculo
-        public static final double kSideReleaseDistanceMeters = 0.25;
+        public static final double kSideReleaseDistanceMeters = 0.20;
 
         // Quantidade de ciclos consecutivos com caminho livre
         // antes de encerrar o desvio.
-        public static final int kClearCycles = 5;
+        public static final int kClearCycles = 7;
 
         // Alinhamento com parede
         public static final int kWallAngleOffsetDegrees = 15;
         public static final int kWallSectorHalfWidthDegrees = 5;
             
         public static final double kWallMinDistanceMeters = 0.05;
-        public static final double kWallMaxDistanceMeters = 1.50;
+        public static final double kWallMaxDistanceMeters = 3.50;
             
         // Controle de giro
         public static final double kWallAlignKp = 0.60;

@@ -1,4 +1,3 @@
-
 package frc.robot.commands.DriveCommands;
 
 import java.util.ArrayList;
@@ -16,44 +15,48 @@ import frc.robot.Constants.LidarConstants;
 import frc.robot.subsystems.LidarSubsystem;
 import frc.robot.subsystems.OmnidriveSubsystem;
 
+/**
+ * Move o robo ate um ponto do campo.
+ *
+ * Quando encontra um obstaculo na rota direta, escolhe o lado com mais espaco
+ * e calcula dois pontos intermediarios para contorna-lo. A repulsao do LiDAR
+ * continua ativa como protecao adicional durante todo o movimento.
+ */
 public class DriveToPointAvoidCommand extends CommandBase {
 
-        private final OmnidriveSubsystem drive;
-        private final LidarSubsystem lidar;
-        private final Translation2d target;
+    private final OmnidriveSubsystem drive;
+    private final LidarSubsystem lidar;
+    private final Translation2d target;
 
-        private Rotation2d targetHeading = new Rotation2d();
+    // O comando preserva o rumo que o robo tinha ao iniciar.
+    private Rotation2d targetHeading = new Rotation2d();
 
-        // Estado do desvio
-        private boolean avoiding = false;
+    // Waypoints temporarios: entrada do desvio e saida do desvio.
+    private final List<Translation2d> detourWaypoints = new ArrayList<>();
+    private int currentWaypointIndex = 0;
+    private boolean detourPlanned = false;
 
-        // +1 = esquerda da trajetória
-        // -1 = direita da trajetória
-        private double dodgeSide = 1.0;
+    // Perfil trapezoidal recalculado para cada trecho da rota.
+    private TrapezoidProfile profile;
+    private TrapezoidProfile.State goalState;
+    private TrapezoidProfile.State initialState;
+    private final Timer profileTimer = new Timer();
 
-        // Direção lateral escolhida, fixa no referencial do campo
-        private Translation2d dodgeDirection = new Translation2d();
+    // Velocidade maxima real da base em m/s.
+    private static final double kMaxLinearSpeedMetersPerSec = 0.52;
 
-        // Posição em que o desvio começou
-        private Translation2d avoidanceStartPosition = new Translation2d();
+    /*
+     * Distancias iniciais do contorno, em metros.
+     *
+     * Ajuste conforme a largura do robo e o tamanho dos obstaculos.
+     * A distancia lateral precisa incluir pelo menos metade da largura
+     * do robo mais uma margem de seguranca.
+     */
+    private static final double kDetourLateralClearanceMeters = 0.50;
+    private static final double kDetourEntryOffsetMeters = 0.25;
+    private static final double kDetourExitOffsetMeters = 0.45;
 
-        // Quantidade de ciclos consecutivos com caminho livre
-        private int clearCycles = 0;
-        // Rota temporária para contornar o obstáculo
-        private List<Translation2d> detourWaypoints = new ArrayList<>();
-        private int currentWaypointIndex = 0;
-        private boolean detourPlanned = false;
-        // Perfil trapezoidal para suavizar aceleração e frenagem
-        private TrapezoidProfile profile;
-        private TrapezoidProfile.State goalState;
-        private TrapezoidProfile.State initialState;
-        private final Timer profileTimer = new Timer();
-
-        // Velocidade máxima real da base em m/s (para converter o perfil de m/s para
-        // fração 0..1)
-        private static final double kMaxLinearSpeedMetersPerSec = 0.52; // (100 RPM * pi * 0.10m) / 60
-
-        public DriveToPointAvoidCommand(
+    public DriveToPointAvoidCommand(
             OmnidriveSubsystem drive,
             LidarSubsystem lidar,
             Translation2d target) {
@@ -69,231 +72,194 @@ public class DriveToPointAvoidCommand extends CommandBase {
     public void initialize() {
         drive.setLedStopped(false);
         drive.setLedRunning(true);
+
         targetHeading = drive.getPose().getRotation();
 
-        avoiding = false;
-        dodgeSide = 1.0;
-        dodgeDirection = new Translation2d();
-        avoidanceStartPosition = new Translation2d();
-        clearCycles = 0;
         detourWaypoints.clear();
         currentWaypointIndex = 0;
         detourPlanned = false;
-        
 
         lidar.startScan();
 
-        // --- CONFIGURAÇÃO DO TRAPEZOID PROFILE ---
-        double initialDistance = target.minus(drive.getPose().getTranslation()).getNorm();
+        initializeProfile(
+                target.minus(drive.getPose().getTranslation()).getNorm()
+        );
+    }
 
-        // Constraints: (Velocidade Máxima em m/s, Aceleração Máxima em m/s²)
-        TrapezoidProfile.Constraints constraints = new TrapezoidProfile.Constraints(
-                AutoConstants.kDriveSpeed * kMaxLinearSpeedMetersPerSec, 
-                0.40 // Aceleração máxima em m/s² (ajuste conforme a aderência das rodas omni)
+    /**
+     * Cria/reinicia o perfil para o trecho atual.
+     * O perfil sempre parte da distancia atual e termina parado no waypoint.
+     */
+    private void initializeProfile(double distance) {
+        TrapezoidProfile.Constraints constraints =
+                new TrapezoidProfile.Constraints(
+                        AutoConstants.kDriveSpeed * kMaxLinearSpeedMetersPerSec,
+                        0.40
+                );
+
+        initialState = new TrapezoidProfile.State(distance, 0.0);
+        goalState = new TrapezoidProfile.State(0.0, 0.0);
+
+        profile = new TrapezoidProfile(
+                constraints,
+                goalState,
+                initialState
         );
 
-        // Começa parado na distância inicial e termina parado (velocidade = 0) na distância 0
-        initialState = new TrapezoidProfile.State(initialDistance, 0.0);
-        goalState = new TrapezoidProfile.State(0.0, 0.0);
-        profile = new TrapezoidProfile(constraints, goalState, initialState);
-
+        profileTimer.stop();
         profileTimer.reset();
         profileTimer.start();
     }
 
-
     @Override
     public void execute() {
-
         Pose2d pose = drive.getPose();
 
-        Translation2d activeTarget =
-        detourPlanned
-        ? detourWaypoints.get(currentWaypointIndex)
-        : target;
-
-        // Vetor até o destino
-        Translation2d error =
-                activeTarget.minus(pose.getTranslation());
-
-        double distance = error.getNorm();
-
-        if (distance <= 1e-6) {
-            drive.stop();
-            return;
-        }
-
-        // Sem dados confiáveis do LiDAR, não movimenta
+        // Sem uma leitura atual do LiDAR, a condicao segura e parar.
         if (!lidar.hasScanData()) {
             drive.stop();
             return;
         }
 
-        // Direção unitária do destino no campo
-        Translation2d goalDir = error.div(distance);
-
-               // --- VELOCIDADE PELO TRAPEZOID PROFILE ---
-        // Calcula o estado ideal (posição e velocidade) para o tempo atual
-        TrapezoidProfile.State setpoint = profile.calculate(profileTimer.get());
-
-        // A velocidade do setpoint vem negativa (pois a distância diminui de initialDistance -> 0),
-        // então pegamos o módulo e convertemos de m/s para fração (0.0 a 1.0)
-        double profileSpeedFraction = Math.abs(setpoint.velocity) / kMaxLinearSpeedMetersPerSec;
-
-        // Soma uma pequena correção proporcional caso o desvio do LiDAR tenha atrasado o robô
-        double positionError = distance - setpoint.position;
-        double speed = profileSpeedFraction + (positionError * AutoConstants.kTranslationP);
-
-        // Garante os limites mínimo e máximo
-        speed = Math.min(speed, AutoConstants.kDriveSpeed);
-        speed = Math.max(speed, AutoConstants.kMinDriveSpeed);
-
-
         /*
-         * Converte a direção do destino para o referencial do robô
-         * e encontra o ângulo correspondente no LiDAR.
-         *
-         * Convenção confirmada:
-         * 0 graus   = esquerda
-         * 90 graus  = frente
-         * 180 graus = direita
-         * 270 graus = trás
+         * Se ainda nao existe um desvio em andamento, verifica a rota direta
+         * ate o destino e planeja o contorno quando necessario.
          */
-        double lidarCenterAngle =
-                getLidarAngleForFieldDirection(
-                        goalDir,
-                        pose.getRotation()
+        if (!detourPlanned) {
+            Translation2d directError =
+                    target.minus(pose.getTranslation());
+
+            double directDistance = directError.getNorm();
+
+            if (directDistance <= AutoConstants.kPositionTolerance) {
+                drive.stop();
+                return;
+            }
+
+            Translation2d directDirection =
+                    directError.div(directDistance);
+
+            double lidarCenterAngle =
+                    getLidarAngleForFieldDirection(
+                            directDirection,
+                            pose.getRotation()
+                    );
+
+            double frontDistance =
+                    lidar.getMinimumDistanceInSector(
+                            lidarCenterAngle,
+                            LidarConstants.kFrontSectorHalfAngleDegrees
+                    );
+
+            // Dados insuficientes no setor frontal: nao tenta adivinhar.
+            if (frontDistance < 0.0) {
+                drive.stop();
+                return;
+            }
+
+            if (frontDistance < LidarConstants.kDecisionDistanceMeters) {
+                if (!chooseDodgeSide(lidarCenterAngle)) {
+                    drive.stop();
+                    return;
+                }
+
+                Translation2d obstacleRobot =
+                        getClosestObstaclePoint(
+                                lidarCenterAngle,
+                                LidarConstants.kFrontSectorHalfAngleDegrees
+                        );
+
+                if (obstacleRobot == null) {
+                    drive.stop();
+                    return;
+                }
+
+                // Converte o ponto detectado do referencial do robo para o campo.
+                Translation2d obstacleField =
+                        pose.getTranslation().plus(
+                                obstacleRobot.rotateBy(pose.getRotation())
+                        );
+
+                createDetour(
+                        obstacleField,
+                        directDirection,
+                        pose.getTranslation()
                 );
 
-        // Detecta obstáculos na direção da trajetória
-        double frontDistance =
-                lidar.getMinimumDistanceInSector(
-                        lidarCenterAngle,
-                        LidarConstants.kFrontSectorHalfAngleDegrees
-                );
-
-        // Leitura insuficiente: condição segura é parar
-        if (frontDistance < 0.0) {
-            drive.stop();
-            return;
-        }
-
-        /*
-         * ETAPA 1:
-         * Se ainda não estiver desviando e encontrar um obstáculo,
-         * escolhe o lado mais livre.
-         */
-        if (!avoiding &&
-            frontDistance < LidarConstants.kDecisionDistanceMeters) {
-
-            boolean sideChosen = chooseDodgeSide(
-                    lidarCenterAngle,
-                    goalDir,
-                    pose
-            );
-
-            if (!sideChosen) {
-                // Não existe passagem lateral suficientemente segura
+                // Para um ciclo para iniciar o perfil do primeiro waypoint.
                 drive.stop();
                 return;
             }
         }
 
-        // Movimento normal: direção do destino
+        // Define o alvo ativo: waypoint intermediario ou destino final.
+        Translation2d activeTarget =
+                detourPlanned
+                        ? detourWaypoints.get(currentWaypointIndex)
+                        : target;
+
+        Translation2d error =
+                activeTarget.minus(pose.getTranslation());
+
+        double distance = error.getNorm();
+
+        // Chegou ao waypoint atual: avanca para o proximo trecho.
+        if (distance <= AutoConstants.kPositionTolerance) {
+            if (detourPlanned &&
+                    currentWaypointIndex < detourWaypoints.size() - 1) {
+
+                currentWaypointIndex++;
+
+                double nextDistance =
+                        detourWaypoints.get(currentWaypointIndex)
+                                .minus(pose.getTranslation())
+                                .getNorm();
+
+                initializeProfile(nextDistance);
+            } else if (detourPlanned) {
+                // Os dois pontos de contorno foram alcancados.
+                detourPlanned = false;
+                detourWaypoints.clear();
+                currentWaypointIndex = 0;
+
+                double finalDistance =
+                        target.minus(pose.getTranslation()).getNorm();
+
+                initializeProfile(finalDistance);
+            }
+
+            drive.stop();
+            return;
+        }
+
+        Translation2d goalDir = error.div(distance);
+
+        // Calcula a velocidade do perfil para o trecho ativo.
+        TrapezoidProfile.State setpoint =
+                profile.calculate(profileTimer.get());
+
+        double profileSpeedFraction =
+                Math.abs(setpoint.velocity) /
+                        kMaxLinearSpeedMetersPerSec;
+
+        double positionError = distance - setpoint.position;
+
+        double speed =
+                profileSpeedFraction +
+                positionError * AutoConstants.kTranslationP;
+
+        speed = Math.min(speed, AutoConstants.kDriveSpeed);
+
+        // Evita aplicar a velocidade minima dentro da tolerancia do waypoint.
+        if (distance > AutoConstants.kPositionTolerance) {
+            speed = Math.max(speed, AutoConstants.kMinDriveSpeed);
+        }
+
         Translation2d velocity = goalDir.times(speed);
 
         /*
-         * ETAPA 2:
-         * Mantém o lado escolhido até o obstáculo ser ultrapassado.
-         */
-        if (avoiding) {
-
-            // Progresso lateral realizado desde o início da manobra
-            double lateralProgress =
-                getLateralProgress(pose.getTranslation());
-        
-            /*
-             * O obstáculo deve estar no lado contrário
-             * ao lado escolhido para o desvio.
-             *
-             * dodgeSide:
-             * +1 = esquerda
-             * -1 = direita
-             */
-            double obstacleSideCenter = normalizeDegrees(
-                lidarCenterAngle +
-                dodgeSide *
-                LidarConstants.kSideSectorCenterOffsetDegrees
-            );
-        
-            double obstacleSideDistance =
-                lidar.getMinimumDistanceInSector(
-                    obstacleSideCenter,
-                    LidarConstants.kSideSectorHalfAngleDegrees
-                );
-        
-            // Verifica se o caminho à frente está livre
-            boolean frontClear =
-                frontDistance >=
-                LidarConstants.kObstacleReleaseDistanceMeters;
-        
-            // Verifica se a lateral do robô já passou pelo obstáculo
-            boolean sideClear =
-                obstacleSideDistance >=
-                LidarConstants.kSideReleaseDistanceMeters;
-        
-            // Ambas as condições devem ser verdadeiras
-            if (lateralProgress >= LidarConstants.kMinSidestepMeters
-                && frontClear
-                && sideClear) {
-        
-                clearCycles++;
-        
-            } else {
-        
-                clearCycles = 0;
-            }
-        
-            // Finaliza somente depois de vários ciclos seguros
-            if (clearCycles >= LidarConstants.kClearCycles) {
-        
-                avoiding = false;
-                clearCycles = 0;
-        
-            } else {
-        
-                // Se não conseguiu ultrapassar o obstáculo
-                // dentro do deslocamento máximo, para por segurança.
-                if (lateralProgress >=
-                        LidarConstants.kMaxSidestepMeters) {
-        
-                    drive.stop();
-                    return;
-                }
-        
-                // Reduz a velocidade de avanço durante o desvio
-                double forwardSpeed = Math.min(
-                    speed,
-                    AutoConstants.kDriveSpeed * 0.55
-                );
-        
-                // Mantém o deslocamento lateral até liberar a passagem
-                double lateralSpeed = Math.min(
-                    LidarConstants.kSidestepSpeed,
-                    speed * 0.75
-                );
-        
-                velocity =
-                    goalDir.times(forwardSpeed)
-                    .plus(dodgeDirection.times(lateralSpeed));
-            }
-        }
-
-        /*
-         * ETAPA 3:
-         * Repulsão como proteção contra colisões.
-         *
-         * Não é desligada perto do destino.
+         * Repulsao continua ativa como camada de seguranca.
+         * getRepulsionVector retorna vetor no referencial do robo.
          */
         Translation2d repulsion =
                 lidar.getRepulsionVector(
@@ -307,7 +273,7 @@ public class DriveToPointAvoidCommand extends CommandBase {
                 )
         );
 
-        // Limita a velocidade total
+        // Limita a velocidade total para nao ultrapassar o comando maximo.
         double norm = velocity.getNorm();
 
         if (norm > AutoConstants.kDriveSpeed) {
@@ -316,37 +282,38 @@ public class DriveToPointAvoidCommand extends CommandBase {
             );
         }
 
-        // Mantém o rumo original do robô
-        double headingError =targetHeading.minus(pose.getRotation()).getDegrees();
+        // Mantem o rumo original durante os trechos diretos e de desvio.
+        double headingError =
+                targetHeading.minus(pose.getRotation()).getDegrees();
+
         double turn =
                 headingError * AutoConstants.kHeadingP;
 
-        turn = Math.max(-AutoConstants.kMaxTurnOutput,
-               Math.min(AutoConstants.kMaxTurnOutput,turn));
+        turn = Math.max(
+                -AutoConstants.kMaxTurnOutput,
+                Math.min(AutoConstants.kMaxTurnOutput, turn)
+        );
 
         drive.driveFieldOriented(
                 velocity.getX(),
                 velocity.getY(),
-                turn);
+                turn
+        );
     }
 
     /**
-     * Escolhe o lado com mais espaço livre.
+     * Escolhe o lado com mais espaco livre.
      *
-     * @return true se encontrou uma passagem viável
+     * Convencao usada no projeto:
+     * +1 = esquerda da trajetoria
+     * -1 = direita da trajetoria
      */
-    private boolean chooseDodgeSide(
-            double lidarCenterAngle,
-            Translation2d goalDir,
-            Pose2d pose) {
-
-        // Ângulo do setor à esquerda da trajetória
+    private boolean chooseDodgeSide(double lidarCenterAngle) {
         double leftCenter = normalizeDegrees(
                 lidarCenterAngle -
                 LidarConstants.kSideSectorCenterOffsetDegrees
         );
 
-        // Ângulo do setor à direita da trajetória
         double rightCenter = normalizeDegrees(
                 lidarCenterAngle +
                 LidarConstants.kSideSectorCenterOffsetDegrees
@@ -376,83 +343,126 @@ public class DriveToPointAvoidCommand extends CommandBase {
                         LidarConstants.kSideSectorHalfAngleDegrees
                 );
 
-        // Um setor sem dados suficientes nunca é considerado passagem livre
         boolean leftSafe =
-                leftMinimum >=
-                LidarConstants.kMinimumSideClearanceMeters &&
+                leftMinimum >= LidarConstants.kMinimumSideClearanceMeters &&
                 leftAverage >= 0.0;
 
         boolean rightSafe =
-                rightMinimum >=
-                LidarConstants.kMinimumSideClearanceMeters &&
+                rightMinimum >= LidarConstants.kMinimumSideClearanceMeters &&
                 rightAverage >= 0.0;
 
-        // Os dois lados estão bloqueados ou sem dados confiáveis
         if (!leftSafe && !rightSafe) {
             return false;
         }
 
-        // Escolhe o lado com maior distância média
         if (leftSafe && rightSafe) {
-
-            dodgeSide = (leftAverage >= rightAverage)
-                    ? 1.0
-                    : -1.0;
-
-        } else if (leftSafe) {
-
-            dodgeSide = 1.0;
-
+            dodgeSide = (leftAverage >= rightAverage) ? 1.0 : -1.0;
         } else {
-
-            dodgeSide = -1.0;
+            dodgeSide = leftSafe ? 1.0 : -1.0;
         }
-
-        /*
-         * Perpendicular à direção do destino.
-         *
-         * +1 = esquerda
-         * -1 = direita
-         */
-        Translation2d perpendicular =
-                new Translation2d(
-                        -goalDir.getY(),
-                        goalDir.getX()
-                );
-
-        dodgeDirection =
-                perpendicular.times(dodgeSide);
-
-        // Guarda a posição inicial da manobra
-        avoidanceStartPosition =
-                pose.getTranslation();
-
-        avoiding = true;
-        clearCycles = 0;
 
         return true;
     }
 
+    // Lado escolhido para o desvio (+1 esquerda, -1 direita).
+    private double dodgeSide = 1.0;
+
     /**
-     * Mede o deslocamento já realizado no lado escolhido.
+     * Retorna o ponto mais proximo encontrado no setor frontal, no referencial
+     * do robo. O scanData e publico no LidarSubsystem e e atualizado por
+     * hasScanData() antes desta chamada.
      */
-    private double getLateralProgress(Translation2d currentPosition) {
+    private Translation2d getClosestObstaclePoint(
+            double centerAngleDegrees,
+            int halfWidthDegrees) {
 
-        double dx =
-                currentPosition.getX() -
-                avoidanceStartPosition.getX();
+        if (lidar.scanData == null) {
+            return null;
+        }
 
-        double dy =
-                currentPosition.getY() -
-                avoidanceStartPosition.getY();
+        double closestDistance = Double.POSITIVE_INFINITY;
+        Translation2d closestPoint = null;
 
-        return dx * dodgeDirection.getX()
-                + dy * dodgeDirection.getY();
+        for (int offset = -halfWidthDegrees;
+             offset <= halfWidthDegrees;
+             offset += LidarConstants.kSectorSampleStepDegrees) {
+
+            int angle = normalizeDegreesToInt(
+                    centerAngleDegrees + offset
+            );
+
+            float rawDistance = lidar.scanData.getDistanceAt(
+                    angle,
+                    LidarConstants.kRayToleranceDegrees
+            );
+
+            double distance =
+                    rawDistance * LidarConstants.kDistanceToMeters;
+
+            if (rawDistance <= 0.0f ||
+                    distance < LidarConstants.kMinValidMeters) {
+                continue;
+            }
+
+            if (distance < closestDistance) {
+                closestDistance = distance;
+
+                Translation2d direction =
+                        lidarAngleToRobotDirection(angle);
+
+                closestPoint = direction.times(distance);
+            }
+        }
+
+        return closestPoint;
     }
 
     /**
-     * Converte uma direção do campo para o ângulo correspondente
-     * no referencial angular do LiDAR.
+     * Cria os dois pontos que contornam o obstaculo.
+     *
+     * O primeiro fica antes do obstaculo e deslocado para o lado escolhido.
+     * O segundo fica depois do obstaculo, mantendo o mesmo afastamento lateral.
+     */
+    private void createDetour(
+            Translation2d obstacleField,
+            Translation2d goalDirection,
+            Translation2d robotPosition) {
+
+        Translation2d perpendicular =
+                new Translation2d(
+                        -goalDirection.getY(),
+                        goalDirection.getX()
+                );
+
+        Translation2d sideOffset =
+                perpendicular.times(
+                        dodgeSide * kDetourLateralClearanceMeters
+                );
+
+        Translation2d entry =
+                obstacleField
+                        .minus(goalDirection.times(kDetourEntryOffsetMeters))
+                        .plus(sideOffset);
+
+        Translation2d exit =
+                obstacleField
+                        .plus(goalDirection.times(kDetourExitOffsetMeters))
+                        .plus(sideOffset);
+
+        detourWaypoints.clear();
+        detourWaypoints.add(entry);
+        detourWaypoints.add(exit);
+
+        currentWaypointIndex = 0;
+        detourPlanned = true;
+
+        initializeProfile(
+                entry.minus(robotPosition).getNorm()
+        );
+    }
+
+    /**
+     * Converte a direcao do campo para o angulo correspondente no LiDAR.
      */
     private double getLidarAngleForFieldDirection(
             Translation2d fieldDirection,
@@ -460,9 +470,7 @@ public class DriveToPointAvoidCommand extends CommandBase {
 
         Translation2d robotDirection =
                 fieldDirection.rotateBy(
-                        new Rotation2d(
-                                -robotHeading.getRadians()
-                        )
+                        new Rotation2d(-robotHeading.getRadians())
                 );
 
         double robotAngleDegrees =
@@ -473,16 +481,32 @@ public class DriveToPointAvoidCommand extends CommandBase {
                         )
                 );
 
-        return normalizeDegrees(
-                90.0 - robotAngleDegrees
-        );
+        return normalizeDegrees(90.0 - robotAngleDegrees);
     }
 
     /**
-     * Normaliza ângulos para 0 a 359 graus.
+     * Converte um angulo do LiDAR para um vetor unitario no referencial do robo.
+     * Mantem a mesma convencao de LidarSubsystem.lidarAngleToRobotDirection().
      */
-    private double normalizeDegrees(double angle) {
+    private Translation2d lidarAngleToRobotDirection(double lidarAngleDegrees) {
+        /*
+         * Convencao angular usada pelo comando e informada para o robo:
+         * 0 graus = esquerda (+Y), 90 = frente (+X),
+         * 180 = direita (-Y), 270 = tras (-X).
+         *
+         * Portanto, convertemos o angulo do LiDAR para o angulo matematico
+         * do vetor no referencial do robo.
+         */
+        double robotAngleRadians =
+                Math.toRadians(90.0 - lidarAngleDegrees);
 
+        return new Translation2d(
+                Math.cos(robotAngleRadians),
+                Math.sin(robotAngleRadians)
+        );
+    }
+
+    private double normalizeDegrees(double angle) {
         double normalized = angle % 360.0;
 
         if (normalized < 0.0) {
@@ -492,9 +516,12 @@ public class DriveToPointAvoidCommand extends CommandBase {
         return normalized;
     }
 
+    private int normalizeDegreesToInt(double angle) {
+        return ((int) Math.round(normalizeDegrees(angle))) % 360;
+    }
+
     @Override
     public boolean isFinished() {
-
         return target.minus(
                 drive.getPose().getTranslation()
         ).getNorm() <= AutoConstants.kPositionTolerance;
@@ -502,7 +529,7 @@ public class DriveToPointAvoidCommand extends CommandBase {
 
     @Override
     public void end(boolean interrupted) {
-
+        profileTimer.stop();
         drive.stop();
     }
 }

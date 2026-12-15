@@ -1,10 +1,12 @@
 package frc.robot.subsystems;
 
 import com.studica.frc.LidarMini;
+import edu.wpi.first.wpilibj.geometry.Pose2d;
 import edu.wpi.first.wpilibj.geometry.Translation2d;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants.LidarConstants;
+import frc.robot.navigation.ArenaMap;
 
 public class LidarSubsystem extends SubsystemBase {
   
@@ -368,15 +370,70 @@ public double getAverageDistanceInSector(
   }
 
   /**
- * Retorna as distâncias médias da parede à frente.
- *
- * Índices:
- * [0] = esquerda (75 graus)
- * [1] = direita  (105 graus)
- * [2] = centro   (90 graus)
- *
- * Valores inválidos retornam -1.
- */
+   * Atualiza o mapa com a varredura de 360 graus mais recente.
+   *
+   * Convencao confirmada:
+   * 0 graus = frente (+X do robo); 90 = direita; 180 = tras;
+   * 270 = esquerda (+Y do robo).
+   *
+   * A origem do raio e considerada no centro do robo. Se o LiDAR estiver
+   * fisicamente deslocado do centro, adicionaremos o offset de montagem.
+   *
+   * @param map mapa de ocupacao da arena
+   * @param robotPose pose do centro do robo no referencial do campo
+   * @return quantidade de raios com leitura valida
+   */
+  public int updateArenaMap(ArenaMap map, Pose2d robotPose) {
+    if (!scanning || map == null || robotPose == null) {
+      return 0;
+    }
+
+    LidarMini.ScanData data = getCurrentScanData();
+    if (data == null) {
+      return 0;
+    }
+
+    Translation2d robotPosition = robotPose.getTranslation();
+    int validRays = 0;
+
+    // Amostragem de 1 grau para preencher a grade de 5 cm com mais consistencia.
+    for (int angle = 0; angle < 360; angle += LidarConstants.kMapRayStepDegrees) {
+      double distance = getDistanceMeters(data, angle, LidarConstants.kMapRayToleranceDegrees);
+
+      if (distance < LidarConstants.kMinValidMeters
+          || distance > LidarConstants.kMapMaxRangeMeters
+          || Double.isNaN(distance)
+          || Double.isInfinite(distance)) {
+        continue;
+      }
+
+      // Angulo do sensor -> vetor no referencial do robo.
+      Translation2d rayInRobotFrame =
+          lidarAngleToRobotDirection(angle).times(distance);
+
+      // Referencial do robo -> coordenadas fixas da arena.
+      Translation2d rayInFieldFrame = robotPosition.plus(
+          rayInRobotFrame.rotateBy(robotPose.getRotation())
+      );
+
+      // O segmento antes do retorno e livre; a extremidade e ocupada.
+      map.markLidarRay(
+          robotPosition.getX(),
+          robotPosition.getY(),
+          rayInFieldFrame.getX(),
+          rayInFieldFrame.getY(),
+          true
+      );
+      validRays++;
+    }
+
+    SmartDashboard.putNumber("ArenaMap/Raios validos", validRays);
+    SmartDashboard.putNumber("ArenaMap/Celulas livres", map.countKnownFreeCells());
+    SmartDashboard.putNumber("ArenaMap/Celulas ocupadas", map.countOccupiedCells());
+    SmartDashboard.putNumber("ArenaMap/Celulas desconhecidas", map.countUnknownCells());
+    return validRays;
+  }
+
 public double[] getFrontWallAlignmentMeasurements() {
 
   if (!scanning) {

@@ -12,6 +12,8 @@ import com.studica.frc.Titan;
 import edu.wpi.first.wpilibj.GenericHID;
 import edu.wpi.first.wpilibj.Joystick;
 import edu.wpi.first.wpilibj.XboxController;
+import edu.wpi.first.wpilibj.geometry.Pose2d;
+import edu.wpi.first.wpilibj.geometry.Rotation2d;
 import edu.wpi.first.wpilibj.geometry.Translation2d;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
@@ -20,13 +22,16 @@ import edu.wpi.first.wpilibj2.command.CommandBase;
 import edu.wpi.first.wpilibj2.command.CommandGroupBase;
 import edu.wpi.first.wpilibj2.command.InstantCommand;
 import edu.wpi.first.wpilibj2.command.RunCommand;
+import edu.wpi.first.wpilibj2.command.SequentialCommandGroup;
 import edu.wpi.first.wpilibj2.command.button.JoystickButton;
 import edu.wpi.first.wpilibj2.command.button.Trigger;
+import frc.robot.Constants.ArenaConstants;
 import frc.robot.Constants.OIConstants;
 import frc.robot.Constants.PanelConstants;
 import frc.robot.commands.DriveCommands.*;
 //import frc.robot.commands.AligmentToWallCmd;
 import frc.robot.commands.autoCommands.*;
+import frc.robot.navigation.ArenaMap;
 import frc.robot.subsystems.ControlPanelSubsystem;
 import frc.robot.subsystems.LidarSubsystem;
 import frc.robot.subsystems.OMSsubsystem;
@@ -62,6 +67,7 @@ public class RobotContainer
 
   private final BlinkLed blinkLed;
 
+  private final ArenaMap arenaMap = new ArenaMap();
   //private final SequenctialPointsAutoCommand sequenctialPointsAutoCommand = new SequenctialPointsAutoCommand(driveSubsystem, lidarSubsystem, controlPanelSubsystem);
 
   
@@ -127,21 +133,48 @@ public class RobotContainer
     //new JoystickButton(joystick, OIConstants.kResetGyroButton).whenPressed(new InstantCommand(driveSubsystem::resetHeading));
     //JoystickButton ligaMotorDrive = new JoystickButton(joystick, XboxController.Button.kBumperRight.value);
    
+
     
     //ligaMotorDrive.whenPressed(new RunCommand(()-> lidarSubsystem.startScan(), lidarSubsystem));
+    // autoChooser.addOption("Turn", new AligmentToWallCmd(lidarSubsystem, driveSubsystem));
+     autoChooser.addOption("Auto 1", new DriveDistanceCommand(driveSubsystem, 1, -1, 0.2));
+     autoChooser.addOption("Auto 2", new SquareAutoCommand(driveSubsystem));
+     autoChooser.addOption("Auto 3 - 3 coordenadas", new WaypointAutoCommand(driveSubsystem, lidarSubsystem));
+     autoChooser.addOption("Auto 4 - sorteio A/B/C/D", new RandomPointsAutoCommand(driveSubsystem, lidarSubsystem));
+     autoChooser.addOption("Teste - Mapeamento LiDAR",new BuildArenaMapCommand(driveSubsystem,lidarSubsystem,arenaMap));
+    // autoChooser.addOption("Auto 5 - sequencia A/B/C/D", new SequenctialPointsAutoCommand(driveSubsystem, lidarSubsystem, controlPanelSubsystem));
     
     //Gatilhos dos botões do painel, start, reset, stop e e-stop
-    //new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new RunCommand(() -> driveSubsystem.driveFieldOriented( 0, 0, 0.1), driveSubsystem));
-    new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new WaypointAutoCommand(driveSubsystem,lidarSubsystem));
+    //new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new RunCommand(() -> driveSubsystem.driveFieldOriented( 0, 0.0, 0.4), driveSubsystem));
+    new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new SequentialCommandGroup(
+
+      new InstantCommand(() -> {
+          driveSubsystem.stop();
+
+          driveSubsystem.resetHeading();
+
+          driveSubsystem.resetPose(
+              new Pose2d(
+                ArenaConstants.kStartX,
+                ArenaConstants.kStartY,
+                  new Rotation2d(ArenaConstants.kStartHeadingDegrees)));
+
+          arenaMap.clearLidarEvidence();
+
+      }, driveSubsystem),
+
+      new FollowPathCommand(
+          driveSubsystem,
+          lidarSubsystem,
+          arenaMap,
+          new Translation2d(ArenaConstants.kStartX+ 1.30, ArenaConstants.kStartY),
+          0.23,
+          true
+      )
+  ));
     new Trigger(()-> controlPanelSubsystem.getStopButton()).whenActive(new InstantCommand(() -> driveSubsystem.resetHeading(), driveSubsystem));
   
 
-   // autoChooser.addOption("Turn", new AligmentToWallCmd(lidarSubsystem, driveSubsystem));
-    autoChooser.addOption("Auto 1", new DriveDistanceCommand(driveSubsystem, 1, -1, 0.2));
-    autoChooser.addOption("Auto 2", new SquareAutoCommand(driveSubsystem));
-    autoChooser.addOption("Auto 3 - 3 coordenadas", new WaypointAutoCommand(driveSubsystem, lidarSubsystem));
-    autoChooser.addOption("Auto 4 - sorteio A/B/C/D", new RandomPointsAutoCommand(driveSubsystem, lidarSubsystem));
-   // autoChooser.addOption("Auto 5 - sequencia A/B/C/D", new SequenctialPointsAutoCommand(driveSubsystem, lidarSubsystem, controlPanelSubsystem));
   }
 
 

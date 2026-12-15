@@ -153,23 +153,23 @@ public class OmnidriveSubsystem extends SubsystemBase
         SmartDashboard.putNumber("Odom Y (m)", pose.getTranslation().getY());
         SmartDashboard.putNumber("Odom Theta (deg)", pose.getRotation().getDegrees());
         // Velocidade no referencial do robo (frente / esquerda do robo)
-        SmartDashboard.putNumber("Odom Vx robo (m/s)", odometry.getVxMetersPerSecond());
-        SmartDashboard.putNumber("Odom Vy robo (m/s)", odometry.getVyMetersPerSecond());
+       /*  SmartDashboard.putNumber("Odom Vx robo (m/s)", odometry.getVxMetersPerSecond());
+        SmartDashboard.putNumber("Odom Vy robo (m/s)", odometry.getVyMetersPerSecond()); */
 
         // Mesma velocidade girada para o campo: e com essa que se compara o
         // alvo de um trajeto, que vem em coordenadas de arena.
         Translation2d fieldVelocity = odometry.getFieldVelocity();
-        SmartDashboard.putNumber("Odom Vx campo (m/s)", fieldVelocity.getX());
-        SmartDashboard.putNumber("Odom Vy campo (m/s)", fieldVelocity.getY());
+        /* SmartDashboard.putNumber("Odom Vx campo (m/s)", fieldVelocity.getX());
+        SmartDashboard.putNumber("Odom Vy campo (m/s)", fieldVelocity.getY()); */
 
-        SmartDashboard.putNumber("Motor 1/ get RPM", motor1.getRPM());
+        /* SmartDashboard.putNumber("Motor 1/ get RPM", motor1.getRPM());
         SmartDashboard.putNumber("Motor 2/ get RPM", motor2.getRPM());
-        SmartDashboard.putNumber("Motor 3/ get RPM", motor3.getRPM());
+        SmartDashboard.putNumber("Motor 3/ get RPM", motor3.getRPM()); */
 
-        SmartDashboard.putNumber("Encoder 1/ get speed", getSpeedEncoder1());
+       /*  SmartDashboard.putNumber("Encoder 1/ get speed", getSpeedEncoder1());
         SmartDashboard.putNumber("Encoder 2/ get Speed", getSpeedEncoder2());
         SmartDashboard.putNumber("Encoder 3/ get speed", getSpeedEncoder3());
-
+ */
     
     }
 

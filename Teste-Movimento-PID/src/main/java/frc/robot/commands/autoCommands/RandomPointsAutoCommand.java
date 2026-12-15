@@ -66,31 +66,44 @@ public class RandomPointsAutoCommand extends CommandBase
 
         SmartDashboard.putString("Auto/Rota sorteada", describe(order));
 
-        SequentialCommandGroup group = new SequentialCommandGroup(
-            // Ancora a odometria na pose inicial da arena e liga o LiDAR
-            new InstantCommand(() ->
-            {
-                lidar.startScan();
-                drive.resetPose(startPose());
-            })
-        );
+        /* SequentialCommandGroup group = new SequentialCommandGroup(
+        // Inicia o LiDAR e define a pose inicial
+        new InstantCommand(() -> {
+            lidar.startScan();
+            drive.resetPose(startPose());
+        }),
 
-        for (ArenaPoint point : order)
-        {
-            group.addCommands(
-                new InstantCommand(() -> SmartDashboard.putString("Auto/Destino atual", point.getLabel())),
-                leg(point),
-                pause()
-            );
-        }
+        // Identifica a parede sorteada
+        new WallDetectionCommand(
+            drive, lidar, arenaMap
+        )
+    ); */
 
-        group.addCommands(
-            new InstantCommand(() -> SmartDashboard.putString("Auto/Destino atual", "concluido")),
-            new InstantCommand(drive::stop, drive)
-        );
+for (ArenaPoint point : order) {
 
-        route = group;
-        route.initialize();
+    /* group.addCommands(
+
+        new InstantCommand(() ->
+            SmartDashboard.putString(
+                "Auto/Destino atual",
+                point.getLabel()
+            )
+        ),
+
+        // Calcula e percorre uma rota A*
+        new PlanAndFollowPathCommand(
+            drive,
+            lidar,
+            arenaMap,
+            point.getPosition()
+        ),
+
+        pause()
+    ); */
+}
+
+       /*  route = group;
+        route.initialize(); */
     }
 
     @Override
@@ -122,7 +135,7 @@ public class RandomPointsAutoCommand extends CommandBase
     /** Uma perna do trajeto, com a rede de seguranca de tempo. */
     private Command leg(ArenaPoint point)
     {
-        return new DriveToPointAvoidCommand(drive, lidar, point.getPosition())
+        return new DriveToPointAvoidTrapCommand(drive, lidar, point.getPosition())
                 .withTimeout(AutoConstants.kWaypointTimeoutSeconds);
     }
 

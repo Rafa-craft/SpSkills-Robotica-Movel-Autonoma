@@ -1,5 +1,10 @@
-ficha_poker
-peca_dama
+ficha_5
+ficha_10
+ficha_20
+ficha_50
+ficha_100
+peca_preta
+peca_branca
+objeto_1
+objeto_2
 objeto_3
-objeto_4
-objeto_5

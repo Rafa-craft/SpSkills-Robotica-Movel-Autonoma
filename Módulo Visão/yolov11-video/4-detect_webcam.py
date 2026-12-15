@@ -2,8 +2,8 @@ import cv2
 from ultralytics import YOLO
 from collections import Counter
 
-model = YOLO("best.pt")
-cap = cv2.VideoCapture(0)
+model = YOLO("Objetos.pt")
+cap = cv2.VideoCapture(1)
 
 while True:
     

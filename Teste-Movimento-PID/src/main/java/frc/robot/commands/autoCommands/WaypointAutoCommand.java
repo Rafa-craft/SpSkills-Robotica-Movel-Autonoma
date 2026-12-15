@@ -1,11 +1,14 @@
 package frc.robot.commands.autoCommands;
 
+import edu.wpi.first.wpilibj.geometry.Pose2d;
+import edu.wpi.first.wpilibj.geometry.Rotation2d;
 import edu.wpi.first.wpilibj.geometry.Translation2d;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.InstantCommand;
 import edu.wpi.first.wpilibj2.command.RunCommand;
 import edu.wpi.first.wpilibj2.command.SequentialCommandGroup;
 import edu.wpi.first.wpilibj2.command.WaitCommand;
+import frc.robot.Constants.ArenaConstants;
 import frc.robot.Constants.AutoConstants;
 import frc.robot.commands.DriveCommands.*;
 import frc.robot.subsystems.LidarSubsystem;
@@ -46,9 +49,16 @@ public class WaypointAutoCommand extends SequentialCommandGroup
      */
     private static final Translation2d[] WAYPOINTS =
     {
-        new Translation2d(0.5, 0.0),  // P1: 1 m para a frente
-        new Translation2d(0.5, 0.5),  // P1: 1 m para a frente
+        new Translation2d(1.80, 0.0),  // P1: 1 m para a frente
         new Translation2d(0.0, 0.0),  // P1: 1 m para a frente
+     /*    new Translation2d(ArenaConstants.kPointAX, ArenaConstants.kPointAY),  // P1: 1 m para a frente
+        new Translation2d(ArenaConstants.kPointBX, ArenaConstants.kPointBY),  // P1: 1 m para a frente
+        new Translation2d(ArenaConstants.kPointCX, ArenaConstants.kPointCY),  // P1: 1 m para a frente
+        new Translation2d(ArenaConstants.kPointDX, ArenaConstants.kPointDY),  // P1: 1 m para a frente
+        new Translation2d(ArenaConstants.kStartX, ArenaConstants.kStartY),  */ // P1: 1 m para a frente
+        
+       // new Translation2d(0.0, 0.0),  // P1: 1 m para a frente
+          // P1: 1 m para a frente
         //new Translation2d(1.00, 0.70),  // P2: 80 cm para a esquerda
        // new Translation2d(1.00, 1.50)  // P2: 80 cm para a esquerda
           // P2: 80 cm para a esquerda
@@ -63,19 +73,23 @@ public class WaypointAutoCommand extends SequentialCommandGroup
         // agora. Usa resetOdometry (nao resetHeading) de proposito: mexer na
         // pose nao exige zerar a IMU, o offset interno cuida disso.
         addCommands(new InstantCommand(drive::resetHeading),
+                    //new InstantCommand(()-> drive.resetPose(startPose())),
                     new InstantCommand(()-> drive.setLeds(true, false)),
                     new WaitCommand(4));
 
-        for (int i = 0; i < WAYPOINTS.length; i++)
-        {
-            addCommands(legLidar(drive,lidar, WAYPOINTS[i]));
+    
 
-            addCommands(new InstantCommand(()-> drive.setLeds(true, false)));
-            // Pausa em cada ponto, inclusive no ultimo: da tempo de ler a pose
-            // no dashboard e conferir se o robo chegou onde devia
-            //addCommands(new AlignToWallCommand(drive, lidar));
-            addCommands(pause(drive));
-        }
+            for (int i = 0; i < WAYPOINTS.length; i++)
+            {
+                addCommands(legLidar(drive,lidar, WAYPOINTS[i]));
+                
+                addCommands(new InstantCommand(()-> drive.setLeds(true, false)));
+                // Pausa em cada ponto, inclusive no ultimo: da tempo de ler a pose
+                // no dashboard e conferir se o robo chegou onde devia
+                //addCommands(new AlignToWallCommand(drive, lidar));
+                addCommands(pause(drive));
+            }
+    
 
         addCommands(new InstantCommand(drive::stop, drive));
     }
@@ -96,12 +110,18 @@ public class WaypointAutoCommand extends SequentialCommandGroup
      */
     private static Command legLidar(OmnidriveSubsystem drive, LidarSubsystem lidar, Translation2d point)
     {
-        return new DriveToPointAvoidTrapCommand(drive, lidar, point)
+        return new DriveToPointAvoidCommand(drive, lidar, point)
                 .withTimeout(AutoConstants.kWaypointTimeoutSeconds);
     }
     private static Command leg(OmnidriveSubsystem drive, Translation2d point)
     {
         return new DriveToPointCommand(drive, point.getX(), point.getY())
                 .withTimeout(AutoConstants.kWaypointTimeoutSeconds);
+    }
+    private static Pose2d startPose()
+    {
+        return new Pose2d(ArenaConstants.kStartX,
+                          ArenaConstants.kStartY,
+                          Rotation2d.fromDegrees(ArenaConstants.kStartHeadingDegrees));
     }
 }
