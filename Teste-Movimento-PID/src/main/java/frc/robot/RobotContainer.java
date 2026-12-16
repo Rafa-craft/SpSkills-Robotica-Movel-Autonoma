@@ -145,8 +145,8 @@ public class RobotContainer
     // autoChooser.addOption("Auto 5 - sequencia A/B/C/D", new SequenctialPointsAutoCommand(driveSubsystem, lidarSubsystem, controlPanelSubsystem));
     
     //Gatilhos dos botões do painel, start, reset, stop e e-stop
-    //new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new RunCommand(() -> driveSubsystem.driveFieldOriented( 0, 0.0, 0.4), driveSubsystem));
-    new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new SequentialCommandGroup(
+    new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new TestArenaAutoCommand(driveSubsystem, lidarSubsystem, arenaMap, true));
+ /*    new Trigger(()-> controlPanelSubsystem.getStartButton()).whenActive(new SequentialCommandGroup(
 
       new InstantCommand(() -> {
           driveSubsystem.stop();
@@ -167,11 +167,11 @@ public class RobotContainer
           driveSubsystem,
           lidarSubsystem,
           arenaMap,
-          new Translation2d(ArenaConstants.kStartX+ 1.30, ArenaConstants.kStartY),
+          new Translation2d(ArenaConstants.kStartX+ 1.40 , ArenaConstants.kStartY  ),
           0.23,
           true
       )
-  ));
+  )); */
     new Trigger(()-> controlPanelSubsystem.getStopButton()).whenActive(new InstantCommand(() -> driveSubsystem.resetHeading(), driveSubsystem));
   
 

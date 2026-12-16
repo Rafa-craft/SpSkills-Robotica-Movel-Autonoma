@@ -54,7 +54,7 @@ public final class Constants
         public static final double kMaxRPM = 100.0;
 
         // Ganhos do PID de Velocidade das rodas
-        public static final double kP = 0.04;
+        public static final double kP = 0.08;
         public static final double kI = 0.000;
         public static final double kD = 0.000;
 
@@ -64,8 +64,8 @@ public final class Constants
         public static final double kSlewRateZ = 3.0;
         
         // Constantes de ganho do feedForward
-        public static final double kS = 0.8; 
-        public static final double kV = 0.11; 
+        public static final double kS = 0.1; 
+        public static final double kV = 0.10; 
     }
 
     public static final class OMSConstants 
@@ -126,7 +126,7 @@ public final class Constants
         public static final double kSquareSideMeters = 0.50;
 
         // Velocidade de cruzeiro (fracao de kMaxRPM)
-        public static final double kDriveSpeed = 0.6;
+        public static final double kDriveSpeed = 0.8;
         // Piso de velocidade: abaixo disso o robo nao vence o atrito
         public static final double kMinDriveSpeed = 0.3;
         // Distancia final em que o robo comeca a desacelerar (metros)
@@ -154,7 +154,7 @@ public final class Constants
         // Raio em volta do ponto em que ele e considerado alcancado (metros).
         // Nao aperte abaixo da precisao real da odometria, senao o comando fica
         // oscilando em volta do alvo ate o timeout.
-        public static final double kPositionTolerance = 0.005;
+        public static final double kPositionTolerance = 0.015;
         // Parada em cada ponto do trajeto (segundos)
         public static final double kWaypointPauseSeconds = 3.0;
         // Rede de seguranca por ponto: cada perna desiste depois disso (segundos)
@@ -169,17 +169,17 @@ public final class Constants
     {
         // Pose do centro do robo no inicio (coordenadas em metros no referencial da arena)
         public static final double kStartX = 0.320;
-        public static final double kStartY = 1.450;
+        public static final double kStartY = 1.350;
         public static final double kStartHeadingDegrees = 0.0;
 
         // Pontos de destino. VALORES HIPOTETICOS: troque pelos pontos reais da arena.
         // Mantenha cada ponto mais longe das paredes que LidarConstants.kSafeDistanceMeters.
         public static final double kPointAX = 0.985;
-        public static final double kPointAY = 0.310;
+        public static final double kPointAY = 0.410;
         public static final double kPointBX = 0.985;
-        public static final double kPointBY = 1.575;
+        public static final double kPointBY = 1.535;
         public static final double kPointCX = 2.487;
-        public static final double kPointCY = 1.575;
+        public static final double kPointCY = 1.535;
         public static final double kPointDX = 2.886;
         public static final double kPointDY = 0.310;
     }
@@ -203,8 +203,8 @@ public final class Constants
                 ((kAnglePlusYDegrees - kAnglePlusXDegrees + 360.0) % 360.0) == 90.0;
 
         // Varredura usada no desvio: um raio a cada kRayStepDegrees, com tolerancia
-        public static final int kRayStepDegrees = 10;
-        public static final int kRayToleranceDegrees = 6;
+        public static final int kRayStepDegrees = 5;
+        public static final int kRayToleranceDegrees = 3;
         // Leituras menores que isso (metros) sao ignoradas: invalidas ou corpo do robo
         public static final double kMinValidMeters = 0.10;
 

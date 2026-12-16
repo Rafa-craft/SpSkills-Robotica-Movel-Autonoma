@@ -22,26 +22,26 @@ public class FollowPathCommand extends CommandBase {
     private final ArenaMap map;
     private final Translation2d target;
     private final AStarPathPlanner planner;
-    private final AStarPathPlanner restrictedPlanner;
-    private static final double RESTRICTED_CLEARANCE = 0.18;
-    private boolean restrictedMode = false;
+    private static final double LOCAL_CLEARANCE = 0.23;
+    private static final double LOCAL_SPEED = 0.5;
+    private final double[] sectorRanges = new double[24];
+    private Waypoint progressAnchor;
+    private double progressTime;
+    private int preferredSide = 1;
     private final double clearance;
     private final boolean allowMotion;
     private final Timer timer = new Timer();
     private List<Waypoint> path;
-    private Rotation2d heading;
     private int index;
     private boolean finished, reached;
     private double nextPlan;
-    private static final double LOOKAHEAD = 0.05;
-    private static final double MAX_SPEED = 1.00;
+    private static final double LOOKAHEAD = 0.02;
+    private static final double MAX_SPEED = 0.30;
     private static final double INTERMEDIATE_TOLERANCE = 0.05;
     private static final double DECEL_DISTANCE = 0.15;
-    private static final double WAYPOINT_PASS_SPEED = 0.20;
-    private static final double RESTRICTED_MAX_SPEED = 0.15;
-    private static final double REPULSION_DISTANCE = 0.35;
-    private static final double REPULSION_GAIN = 0.40;
-    private static final double MAX_REPULSION = 0.15;
+    private static final double REPULSION_DISTANCE = 0.32;
+    private static final double REPULSION_GAIN = 1.0;
+    private static final double MAX_REPULSION = 0.32;
 
     public FollowPathCommand(OmnidriveSubsystem drive, LidarSubsystem lidar,
             ArenaMap map, Translation2d target, double clearance, boolean allowMotion) {
@@ -49,21 +49,19 @@ public class FollowPathCommand extends CommandBase {
         this.lidar=lidar; 
         this.map=map; 
         this.target=target;
-        this.clearance=clearance; 
+        this.clearance=Math.max(0.23,clearance); 
         this.allowMotion=allowMotion;
-        planner= new AStarPathPlanner(map, clearance);
-        restrictedPlanner = new AStarPathPlanner(map,RESTRICTED_CLEARANCE);
+        planner= new AStarPathPlanner(map, this.clearance);
         addRequirements(drive, lidar);
     }
     @Override public void initialize() {
-        drive.setLeds(true, false);
         drive.stop(); 
         lidar.startScan(); 
-        heading=drive.getPose().getRotation();
         path=null; 
         index=0; 
         finished=false; 
-        restrictedMode = false;
+        progressAnchor=null; progressTime=0; preferredSide=1;
+        SmartDashboard.putBoolean("ArenaMap/RestrictedMode",false);
         reached=false; 
         nextPlan=2.0;
         timer.reset(); 
@@ -95,244 +93,107 @@ public class FollowPathCommand extends CommandBase {
         SmartDashboard.putNumberArray("ArenaMap/PathX",x);
         SmartDashboard.putNumberArray("ArenaMap/PathY",y);
     }
-    // Strict local check, including unknown cells. No assumption that grey is free.
-    private boolean knownCorridor(Waypoint a, Waypoint b) 
-    {
-        double r=map.getResolutionMeters(), d=Math.hypot(b.x-a.x,b.y-a.y);
-        int n=Math.max(1,(int)Math.ceil(d/(r/4)));
-        double radius = getActiveClearance() + d / (2 * n);
-        for(int i=0;i<=n;i++) 
-        {
-            double x=a.x+(b.x-a.x)*i/n, y=a.y+(b.y-a.y)*i/n;
-
-            for(int cx=map.worldToCellX(x-radius);cx<=map.worldToCellX(x+radius);cx++)
-
-                for(int cy=map.worldToCellY(y-radius);cy<=map.worldToCellY(y+radius);cy++) {
-                    double dx=Math.max(0,Math.abs(x-map.cellCenterX(cx))-r/2);
-                    double dy=Math.max(0,Math.abs(y-map.cellCenterY(cy))-r/2);
-                    if(Math.hypot(dx,dy)<=radius && !map.isKnownFree(cx,cy)) return false;
-                }
+    // Conservative live LiDAR check of the swept circular footprint.
+    // Each sector uses its minimum range and the worst angle in that sector.
+    private boolean safeVelocity(Waypoint here, Translation2d velocity, Pose2d pose) {
+        double norm = velocity.getNorm();
+        if (!Double.isFinite(norm) || norm < 1e-6) return false;
+        Translation2d unit = velocity.times(1.0 / norm);
+        double length = LOOKAHEAD;
+        double x = here.x + unit.getX()*length, y = here.y + unit.getY()*length;
+        if (!map.isInsideWorld(here.x-LOCAL_CLEARANCE, here.y-LOCAL_CLEARANCE)
+                || !map.isInsideWorld(here.x+LOCAL_CLEARANCE, here.y+LOCAL_CLEARANCE)
+                || !map.isInsideWorld(x-LOCAL_CLEARANCE, y-LOCAL_CLEARANCE)
+                || !map.isInsideWorld(x+LOCAL_CLEARANCE, y+LOCAL_CLEARANCE)) return false;
+        Translation2d robotDir = unit.rotateBy(new Rotation2d().minus(pose.getRotation()));
+        double angle = LidarConstants.kAnglePlusXDegrees + (LidarConstants.kYFollowsX?1:-1)
+                * Math.toDegrees(Math.atan2(robotDir.getY(), robotDir.getX()));
+        for (int i=0; i<360; i+=15) {
+            double delta = Math.abs(Math.IEEEremainder(i-angle,360));
+            double c = Math.cos(Math.toRadians(Math.max(0,delta-8)));
+            // Upper bound on radial extent of the swept disk in this sector.
+            double required = LOCAL_CLEARANCE + length*Math.max(0,c);
+            if (!Double.isFinite(sectorRanges[i/15]) || sectorRanges[i/15] <= required) return false;
         }
         return true;
     }
-    @Override public void execute() 
-    {
-        
-        Pose2d pose=drive.getPose();
-        if(timer.get()>AutoConstants.kWaypointTimeoutSeconds)
-        {
-            fail("Tempo limite");
-            return;
-        }
 
-        int rays=lidar.updateArenaMap(map,pose);
+    private Translation2d corrected(Translation2d direction, double speed, Translation2d repulsion) {
+        Translation2d push = repulsion.times(REPULSION_GAIN*speed);
+        double n = push.getNorm();
+        if (n > MAX_REPULSION) push = push.times(MAX_REPULSION/n);
+        Translation2d v = direction.times(speed).plus(push);
+        n = v.getNorm();
+        return n > speed ? v.times(speed/n) : v;
+    }
+
+    @Override public void execute() {
+        Pose2d pose = drive.getPose();
+        double now = timer.get();
+        if (now > AutoConstants.kWaypointTimeoutSeconds) { fail("Tempo limite"); return; }
+        int rays = lidar.updateArenaMap(map,pose);
         publishMap(pose);
-        
-        if(rays<180)
-        {
-            drive.stop();
-            status("LiDAR insuficiente");
-            return;
+        if (rays < 180) { drive.stop(); status("LiDAR insuficiente"); return; }
+        Waypoint here = new Waypoint(pose.getTranslation().getX(),pose.getTranslation().getY());
+        if (now < 2.0) { drive.stop(); return; }
+        double goalDistance = Math.hypot(target.getX()-here.x,target.getY()-here.y);
+        if (!Double.isFinite(goalDistance)) { fail("Pose invalida"); return; }
+        if (allowMotion && goalDistance <= AutoConstants.kPositionTolerance) {
+            drive.stop(); reached=true; finished=true; status("Destino alcancado"); return;
         }
-        
-        Waypoint here=new Waypoint(pose.getTranslation().getX(),pose.getTranslation().getY());
-        if(timer.get()<2.0)
-        {
-            drive.stop();
-            return;
-        }
-
-        if(!allowMotion || path==null || path.isEmpty()) {
-            drive.stop();
-            if(timer.get()<nextPlan) return;
-            
-            nextPlan=timer.get()+0.5;
-
-            restrictedMode = false;
-
-// Primeira tentativa: margem normal
-path = planner.plan(
-    here.x,
-    here.y,
-    target.getX(),
-    target.getY()
-);
-
-// Segunda tentativa: margem reduzida
-if (path.isEmpty()) {
-
-    path = restrictedPlanner.plan(
-        here.x,
-        here.y,
-        target.getX(),
-        target.getY()
-    );
-
-    restrictedMode = !path.isEmpty();
-}
-
-SmartDashboard.putBoolean(
-    "ArenaMap/RestrictedMode",
-    restrictedMode
-);
-
-SmartDashboard.putNumber(
-    "ArenaMap/ActiveClearance",
-    restrictedMode ? RESTRICTED_CLEARANCE : clearance
-);
-            index=0;
-            publishPath(here);
-            if(path.isEmpty())
-            {
-                status("Sem rota; aguardando");
-                return;}
-            if(!allowMotion)
-            {
-                drive.stop();
-                status("Rota encontrada - teste parado");
-                finished= false;
-            return;
+        if (path != null && !path.isEmpty()) {
+            Waypoint wp = path.get(index);
+            double segmentDistance = Math.hypot(wp.x-here.x,wp.y-here.y);
+            boolean endpoint = index==0 || (index==path.size()-1 && Math.hypot(wp.x-target.getX(),wp.y-target.getY())<1e-6);
+            if (!planner.isSegmentFree(here,wp) && !(endpoint && segmentDistance<=0.30 && planner.isSegmentFree(here,wp,LOCAL_CLEARANCE))) path=null;
+            else if(index==path.size()-1 && segmentDistance<=INTERMEDIATE_TOLERANCE && Math.hypot(wp.x-target.getX(),wp.y-target.getY())>1e-6) {
+                path=null; nextPlan=now+0.5;
             }
         }
-        // Tenta recuperar a margem normal
-if (restrictedMode && timer.get() >= nextPlan) {
-
-    nextPlan = timer.get() + 0.5;
-
-    List<Waypoint> normalPath = planner.plan(
-        here.x,
-        here.y,
-        target.getX(),
-        target.getY()
-    );
-
-    if (!normalPath.isEmpty()) {
-
-        drive.stop();
-
-        path = normalPath;
-        index = 0;
-        restrictedMode = false;
-
-        publishPath(here);
-
-        SmartDashboard.putBoolean(
-            "ArenaMap/RestrictedMode", false
-        );
-
-        SmartDashboard.putNumber(
-            "ArenaMap/ActiveClearance", clearance
-        );
-
-        status("Retornando ao modo normal");
-
-        return;
-    }
-}
-        Waypoint wp=path.get(index);
-        double dx = wp.x-here.x, dy = wp.y-here.y, d=Math.hypot(dx,dy);
-        while(index<path.size()-1 && d<=INTERMEDIATE_TOLERANCE){
-            wp=path.get(++index);dx=wp.x-here.x;dy=wp.y-here.y;d=Math.hypot(dx,dy);
+        if ((!allowMotion || path==null || path.isEmpty()) && now>=nextPlan) {
+            nextPlan=now+0.5;
+            path=planner.plan(here.x,here.y,target.getX(),target.getY());
+            index=0; publishPath(here);
         }
-        if(index==path.size()-1 && d<=AutoConstants.kPositionTolerance){
-            drive.stop();reached=true;finished=true;status("Destino alcancado");return;
+        boolean local = path==null || path.isEmpty();
+        if (!local && index==path.size()-1 && Math.hypot(path.get(index).x-target.getX(),path.get(index).y-target.getY())>1e-6 && Math.hypot(path.get(index).x-here.x,path.get(index).y-here.y)<=INTERMEDIATE_TOLERANCE) { path=null; local=true; }
+        SmartDashboard.putBoolean("ArenaMap/LocalPursuit",local);
+        if (!allowMotion) { drive.stop(); status(local?"Sem rota - teste parado":"Rota encontrada - teste parado"); return; }
+        Waypoint wp = local ? new Waypoint(target.getX(),target.getY()) : path.get(index);
+        double dx=wp.x-here.x,dy=wp.y-here.y,d=Math.hypot(dx,dy);
+        while (!local && index<path.size()-1 && d<=INTERMEDIATE_TOLERANCE) {
+            wp=path.get(++index); dx=wp.x-here.x; dy=wp.y-here.y; d=Math.hypot(dx,dy);
         }
-
-        if (!getActivePlanner().isSegmentFree(here, wp))        {
-            drive.stop();
-            path=null;
-            status("Replanejando");
-            return;
-        }
-
-        double step=Math.min(LOOKAHEAD,d);
-        Waypoint ahead=new Waypoint(here.x+dx/d*step,here.y+dy/d*step);
-        
-        if(!knownCorridor(here,ahead)){
-            drive.stop();
-            path=null;
-            status("Corredor local desconhecido");
-            return;
-        }
-
+        if (d<1e-6) { drive.stop(); path=null; return; }
         Translation2d direction=new Translation2d(dx/d,dy/d);
-        Translation2d robotDir=direction.rotateBy(new Rotation2d().minus(pose.getRotation()));
-        
-        double angle=LidarConstants.kAnglePlusXDegrees+(LidarConstants.kYFollowsX?1:-1)*Math.toDegrees(Math.atan2(robotDir.getY(),robotDir.getX()));
-        double front=lidar.getMinimumDistanceInSector(angle,45);
-        
-        if(!Double.isFinite(front)||front<clearance+LOOKAHEAD)
-        {
-            drive.stop();
-            path=null;
-            status("Protecao LiDAR");
-            return;
+        boolean special = !local && !planner.isSegmentFree(here,wp);
+        double speed=Math.min((local||special)?LOCAL_SPEED:MAX_SPEED,MAX_SPEED*Math.min(1.0,d/DECEL_DISTANCE));
+        Translation2d repulsion=lidar.getRepulsionVector(REPULSION_DISTANCE).rotateBy(pose.getRotation());
+        if (!Double.isFinite(repulsion.getNorm())) { drive.stop(); status("Repulsao invalida"); return; }
+        for(int i=0;i<24;i++) sectorRanges[i]=lidar.getMinimumDistanceInSector(i*15,8);
+        if (progressAnchor==null || Math.hypot(here.x-progressAnchor.x,here.y-progressAnchor.y)>=0.02) {
+            progressAnchor=here; progressTime=now;
         }
-        
-        double speed= MAX_SPEED * Math.min(1.0, d / DECEL_DISTANCE);
-        double turn=Math.max(-AutoConstants.kMaxTurnOutput,Math.min(AutoConstants.kMaxTurnOutput,heading.minus(pose.getRotation()).getDegrees()*AutoConstants.kHeadingP));
-        
-        if (restrictedMode) {
-            speed = Math.min(speed, RESTRICTED_MAX_SPEED);
+        boolean stuck=now-progressTime>=0.8;
+        Translation2d velocity=corrected(direction,speed,repulsion);
+        boolean detour=stuck || !safeVelocity(here,velocity,pose);
+        if (detour) {
+            double slow=Math.min(speed,LOCAL_SPEED);
+            Translation2d best=null;
+            int[] angles={30,60,90,120,150,180};
+            for(int side : new int[]{preferredSide,-preferredSide}) {
+                for(int offset:angles) {
+                    Translation2d candidate=corrected(direction.rotateBy(Rotation2d.fromDegrees(side*offset)),slow,repulsion);
+                    if (safeVelocity(here,candidate,pose)) { best=candidate; preferredSide=side; break; }
+                }
+                if(best!=null) break;
+            }
+            if(best==null) { drive.stop(); path=null; status("Local: corredor bloqueado"); return; }
+            velocity=best; path=null;
         }
-        Translation2d velocity = direction.times(speed);
-
-// Repulsao no referencial do campo
-Translation2d repulsion = lidar.getRepulsionVector(
-    REPULSION_DISTANCE
-).rotateBy(pose.getRotation());
-
-repulsion = repulsion.times(
-    REPULSION_GAIN * speed
-);
-
-// Limita a intensidade da repulsao
-double repulsionNorm = repulsion.getNorm();
-
-if (repulsionNorm > MAX_REPULSION) {
-    repulsion = repulsion.times(
-        MAX_REPULSION / repulsionNorm
-    );
-}
-
-// Combina navegacao e repulsao
-velocity = velocity.plus(repulsion);
-
-// Nao ultrapassa a velocidade planejada
-double norm = velocity.getNorm();
-
-if (norm > speed) {
-    velocity = velocity.times(speed / norm);
-}
-double velocityNorm = velocity.getNorm();
-
-if (velocityNorm < 0.000001) {
-    drive.stop();
-    path = null;
-    return;
-}
-
-Translation2d correctedDirection =
-    velocity.times(1.0 / velocityNorm);
-
-double correctedStep = Math.min(LOOKAHEAD, d);
-
-Waypoint correctedAhead = new Waypoint(
-    here.x + correctedDirection.getX() * correctedStep,
-    here.y + correctedDirection.getY() * correctedStep
-);
-
-// Verifica o novo corredor
-if (!knownCorridor(here, correctedAhead)) {
-    drive.stop();
-    path = null;
-    status("Repulsao bloqueada");
-    return;
-}
-
-        drive.driveFieldOriented(direction.getX()*speed,direction.getY()*speed,turn);
-        
-        status("Seguindo waypoint "+(index+1)+"/"+path.size());
+        // Apply the corrected vector, never the original attraction alone.
+        drive.driveFieldOriented(velocity.getX(),velocity.getY(),0.0);
+        status(detour?"Local: contornando":local?"Local: perseguindo destino":"Seguindo waypoint "+(index+1)+"/"+path.size());
     }
     private void fail(String reason)
     {
@@ -361,15 +222,4 @@ if (!knownCorridor(here, correctedAhead)) {
         }
     }
 
-    private double getActiveClearance() {
-        return restrictedMode
-            ? RESTRICTED_CLEARANCE
-            : clearance;
-    }
-    
-    private AStarPathPlanner getActivePlanner() {
-        return restrictedMode
-            ? restrictedPlanner
-            : planner;
-    }
 }

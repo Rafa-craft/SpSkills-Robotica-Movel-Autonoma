@@ -536,4 +536,30 @@ public Translation2d getClosestPointInSector(
     return lidarAngleToRobotDirection(bestAngle)
             .times(minDistance);
 }
+ /** Experimental swept disk check; assumes centered LiDAR and circular footprint. */
+ public boolean isSweptCorridorClear(Translation2d direction, double radius, double length) {
+  LidarMini.ScanData data = getCurrentScanData();
+  double norm = direction.getNorm();
+  if (data == null || !Double.isFinite(norm) || norm < 1e-6
+      || !Double.isFinite(radius) || radius <= 0
+      || !Double.isFinite(length) || length <= 0) return false;
+  double ux = direction.getX()/norm, uy = direction.getY()/norm;
+  int valid = 0;
+  int[] sectors = new int[12];
+  for (int angle = 0; angle < 360; angle += 2) {
+    double distance = getDistanceMeters(data, angle, 1);
+    if (!Double.isFinite(distance) || distance < LidarConstants.kMinValidMeters) continue;
+    valid++;
+    sectors[angle/30]++;
+    if (distance > radius + length) continue;
+    Translation2d ray = lidarAngleToRobotDirection(angle);
+    double x = ray.getX()*distance, y = ray.getY()*distance;
+    double t = Math.max(0, Math.min(length, x*ux + y*uy));
+    double ex = x-t*ux, ey = y-t*uy;
+    if (ex*ex + ey*ey <= radius*radius) return false;
+  }
+  if (valid < 90) return false;
+  for (int count : sectors) if (count < 3) return false;
+  return true;
+}
 }

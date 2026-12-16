@@ -41,12 +41,13 @@ split: val
 save_json: false
 conf: null
 iou: null
-max_det: 300
+max_det: null
 quantize: null
 dnn: false
 plots: true
 nms: null
 tile: false
+tile_overlap: 0.2
 source: null
 vid_stride: 1
 stream_buffer: false
@@ -54,7 +55,7 @@ visualize: false
 augment: false
 agnostic_nms: false
 classes: null
-retina_masks: false
+retina_masks: true
 embed: null
 show: false
 save_frames: false
@@ -111,5 +112,5 @@ copy_paste_mode: flip
 auto_augment: randaugment
 erasing: 0.4
 cfg: null
-tracker: tracktrack.yaml
+tracker: ultralytics-tracker.yaml
 save_dir: C:\Users\rafae\OneDrive\Documentos\SPskills\GitHub\Módulo Visão\yolov11-video\dataset_yolo\runs\detect\train-2
