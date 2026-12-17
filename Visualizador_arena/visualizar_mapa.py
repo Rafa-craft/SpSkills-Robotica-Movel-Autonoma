@@ -11,6 +11,8 @@ NetworkTables.initialize(server="10.5.62.2")
 dashboard = NetworkTables.getTable("SmartDashboard")
 
 # Mapa inicialmente desconhecido
+ARENA_WIDTH = 4.0
+ARENA_HEIGHT = 2.0
 grid = np.zeros((40, 80))
 
 # Cinza: desconhecido
@@ -30,7 +32,7 @@ image = ax.imshow(
     vmin=0,
     vmax=2,
     origin="lower",
-    extent=[0, 4, 0, 2],
+    extent=[0, ARENA_WIDTH, 0, ARENA_HEIGHT],
     interpolation="nearest"
 )
 
@@ -85,14 +87,19 @@ def update(frame):
         if c in values
     ]
 
-    if len(cells) != 3200:
+    # Arena 4 x 2 m, celulas quadradas: colunas = 2 * linhas.
+    rows = int(round(np.sqrt(len(cells) / 2)))
+    cols = 2 * rows
+    if rows == 0 or rows * cols != len(cells):
+        ax.set_title("Mapa da Arena - grade invalida")
         return
 
-    new_grid = np.flipud(np.array(cells).reshape(40, 80))
+    resolution = ARENA_WIDTH / cols
+    new_grid = np.flipud(np.array(cells).reshape(rows, cols))
 
     image.set_data(new_grid)
 
-        # Receber a rota calculada
+    # Receber a rota calculada
     path_x = dashboard.getNumberArray(
         "ArenaMap/PathX", []
     )
@@ -130,7 +137,7 @@ def update(frame):
         "ArenaMap/PathStatus", "Aguardando"
     )
 
-    ax.set_title("Mapa da Arena - " + status)
+    ax.set_title(f"Mapa da Arena - {status} | {resolution * 1000:g} mm ({cols} x {rows})")
 
 animation = FuncAnimation(
     fig,

@@ -35,15 +35,16 @@ public final class AStarPathPlanner {
                     double dy=Math.max(0,Math.abs(y-map.cellCenterY(cy))-r/2);
                     if (Math.hypot(dx, dy) <= radius) {
 
-                        if (cx < 0 || cx >= map.getColumns() ||
-                            cy < 0 || cy >= map.getRows()) {
-                            return false;
-                        }
-                    
-                        if (map.isOccupied(cx, cy)) {
-                            return false;
-                        }
-                    }
+    if (cx < 0 || cx >= map.getColumns() ||
+        cy < 0 || cy >= map.getRows()) {
+
+        return false;
+    }
+
+    if (map.isOccupied(cx, cy)) {
+        return false;
+    }
+}
                 }
         }
         return true;
@@ -52,7 +53,7 @@ public final class AStarPathPlanner {
     private static double distance(Waypoint a,Waypoint b) { return Math.hypot(a.x-b.x,a.y-b.y); }
     private static final class Node { final int id; final double f,g; Node(int id,double f,double g){this.id=id;this.f=f;this.g=g;} }
     // A single search: normal edges retain 25 cm; short endpoint links use 23 cm.
-    private static final double END_MARGIN = 0.23, END_LINK = 0.40;
+    private static final double END_MARGIN = 0.22, END_LINK = 0.10;
     public List<Waypoint> plan(double sx,double sy,double gx,double gy) {
         Waypoint start=new Waypoint(sx,sy), goal=new Waypoint(gx,gy);
         boolean sf=isSegmentFree(start,start), gf=isSegmentFree(goal,goal);

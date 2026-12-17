@@ -8,62 +8,44 @@
 package frc.robot.commands.DriveCommands;
 
 import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandBase;
-import edu.wpi.first.wpilibj2.command.RunCommand;
-import frc.robot.subsystems.ControlPanelSubsystem;
 import frc.robot.subsystems.OmnidriveSubsystem;
 
+/** Mantem o robo parado e pisca o LED Reset durante a pausa. */
 public class BlinkLed extends CommandBase {
+    private static final double DURATION = 5.0;
+    private static final double TOGGLE_PERIOD = 0.50;
+    private final OmnidriveSubsystem drive;
+    private final Timer timer = new Timer();
 
-  private final OmnidriveSubsystem omnidriveSubsystem;
-  private final Timer timer = new Timer();
-  
-  private boolean ledOn = false;
-  private double toggle;
-  /**
-   * Creates a new BlinkLed.
-   */
-  
-  
-  // Called when the command is initially scheduled.
-  public BlinkLed(OmnidriveSubsystem omnidriveSubsystem) {
-    this.omnidriveSubsystem = omnidriveSubsystem;
-    
-    addRequirements(omnidriveSubsystem);
+    public BlinkLed(OmnidriveSubsystem drive) {
+        this.drive = drive;
+        addRequirements(drive);
+    }
 
-}
+    @Override public void initialize() {
+        drive.stop();
+        timer.stop();
+        timer.reset();
+        timer.start();
+        drive.setLedStopped(true);
+    }
 
-@Override
-  public void initialize() {
-    omnidriveSubsystem.setLedRunning(true);
-    omnidriveSubsystem.setLedStopped(false);
-    timer.reset();
-    
-    ledOn = false;
-    toggle = 0;
-    //controlPanelSubsystem.setLedReset(false);
+    @Override public void execute() {
+        drive.stop();
+        double elapsed = timer.get();
+        boolean ledOn = elapsed < DURATION
+                && ((int) (elapsed / TOGGLE_PERIOD) % 2 == 0);
+        drive.setLedStopped(ledOn);
+    }
 
-  }
+    @Override public boolean isFinished() {
+        return timer.get() >= DURATION;
+    }
 
-  // Called every time the scheduler runs while the command is scheduled.
-  @Override
-  public void execute() {
-  
-      //controlPanelSubsystem.setLedReset(ledOn);
-    new RunCommand(()-> omnidriveSubsystem.stop(), omnidriveSubsystem ).withTimeout(10);
-    
-  }
-
-  // Called once the command ends or is interrupted.
-  @Override
-  public void end(boolean interrupted) {
-    //controlPanelSubsystem.setLedReset(false);
-  }
-
-  // Returns true when the command should end.
-  @Override
-  public boolean isFinished() {
-    return false;
-  }
+    @Override public void end(boolean interrupted) {
+        timer.stop();
+        drive.stop();
+        drive.setLedStopped(false);
+    }
 }

@@ -64,7 +64,7 @@ public final class Constants
         public static final double kSlewRateZ = 3.0;
         
         // Constantes de ganho do feedForward
-        public static final double kS = 0.1; 
+        public static final double kS = 0.02; 
         public static final double kV = 0.10; 
     }
 
@@ -154,11 +154,11 @@ public final class Constants
         // Raio em volta do ponto em que ele e considerado alcancado (metros).
         // Nao aperte abaixo da precisao real da odometria, senao o comando fica
         // oscilando em volta do alvo ate o timeout.
-        public static final double kPositionTolerance = 0.015;
+        public static final double kPositionTolerance = 0.020;
         // Parada em cada ponto do trajeto (segundos)
         public static final double kWaypointPauseSeconds = 3.0;
         // Rede de seguranca por ponto: cada perna desiste depois disso (segundos)
-        public static final double kWaypointTimeoutSeconds = 60.0;
+        public static final double kWaypointTimeoutSeconds = 600.0;
     }
 
     /**
@@ -180,7 +180,7 @@ public final class Constants
         public static final double kPointBY = 1.535;
         public static final double kPointCX = 2.487;
         public static final double kPointCY = 1.535;
-        public static final double kPointDX = 2.886;
+        public static final double kPointDX = 2.906;
         public static final double kPointDY = 0.310;
     }
 

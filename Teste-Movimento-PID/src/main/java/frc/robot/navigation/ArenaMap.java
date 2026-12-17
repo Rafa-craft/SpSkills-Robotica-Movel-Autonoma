@@ -20,8 +20,8 @@ public class ArenaMap {
     public static final double FIELD_LENGTH_METERS = 4.000;
     public static final double FIELD_WIDTH_METERS = 2.000;
 
-    // Grade de 5 cm: 80 colunas x 40 linhas.
-    public static final double GRID_RESOLUTION_METERS = 0.05;
+    // Grade de 25 mm: 160 colunas x 80 linhas.
+    public static final double GRID_RESOLUTION_METERS = 0.025;
 
     private static final int UNKNOWN = -1;
     private static final int FREE = 0;
@@ -53,6 +53,42 @@ public class ArenaMap {
         for (int y = 0; y < rows; y++) {
             fixedWall[0][y] = true;
             fixedWall[columns - 1][y] = true;
+        }
+        initializeFixedWalls();
+    }
+
+    /** Geometria nominal da planta A2, em metros, origem interna inferior esquerda.
+     * Conferir as cotas na pista antes de habilitar movimento.
+     * As cinco paredes sorteaveis NAO sao cadastradas como fixas.
+     */
+    private void initializeFixedWalls() {
+        markFixedWallRectangle(0.641, 1.180, 0.659, 2.000);
+        markFixedWallRectangle(1.311, 0.745, 1.329, 1.255);
+        markFixedWallRectangle(2.079, 1.180, 2.097, 2.000);
+        markFixedWallRectangle(2.877, 0.638, 2.895, 1.449);
+        markFixedWallRectangle(2.631, 0.620, 3.141, 0.638);
+
+        // Seis bases de 300 x 300 mm (confirmar altura visivel ao LiDAR).
+        markFixedWallRectangle(0.170, 1.700, 0.470, 2.000);
+        markFixedWallRectangle(1.779, 1.700, 2.079, 2.000);
+        markFixedWallRectangle(3.500, 1.700, 3.800, 2.000);
+        markFixedWallRectangle(0.200, 0.000, 0.500, 0.300);
+        markFixedWallRectangle(1.779, 0.000, 2.079, 0.300);
+        markFixedWallRectangle(3.700, 0.000, 4.000, 0.300);
+    }
+
+    /** Marca todas as celulas que intersectam a area fisica do obstaculo. */
+    public void markFixedWallRectangle(double minX, double minY,
+                                       double maxX, double maxY) {
+        final double r = GRID_RESOLUTION_METERS;
+        final double eps = 1e-9;
+        for (int x = 0; x < columns; x++) {
+            for (int y = 0; y < rows; y++) {
+                if ((x + 1) * r > minX + eps && x * r < maxX - eps
+                        && (y + 1) * r > minY + eps && y * r < maxY - eps) {
+                    fixedWall[x][y] = true;
+                }
+            }
         }
     }
 
