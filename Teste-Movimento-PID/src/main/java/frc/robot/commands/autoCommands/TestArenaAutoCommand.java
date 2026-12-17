@@ -1,6 +1,8 @@
 package frc.robot.commands.autoCommands;
 
 import edu.wpi.first.wpilibj.geometry.Translation2d;
+import edu.wpi.first.wpilibj.geometry.Pose2d;
+import edu.wpi.first.wpilibj.geometry.Rotation2d;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandBase;
 import frc.robot.Constants.ArenaConstants;
@@ -12,25 +14,25 @@ import frc.robot.subsystems.OmnidriveSubsystem;
 
 /** Teste de arena: Start -> C -> A -> B -> D -> Start. Alinhar fisicamente em +X antes de iniciar. */
 public class TestArenaAutoCommand extends CommandBase {
-    private static final double CLEARANCE = 0.22;
+    private static final double CLEARANCE = 0.21;
     private final OmnidriveSubsystem drive;
     private final LidarSubsystem lidar;
     private final ArenaMap map;
     private final boolean allowMotion;
     private final BlinkLed blinkLed;
-    private final String[] names = {"A", "B", "C", "A","D","B", "Inicio"};
+    // Mantenha names e targets na mesma ordem e com o mesmo tamanho.
+    private final String[] names = {"D ", "A", "B", "C","B","D", "Inicio"};
     private final Translation2d[] targets = {
         //new Translation2d(ArenaConstants.kStartX + 0.50, ArenaConstants.kStartY),
+        new Translation2d(ArenaConstants.kPointDX, ArenaConstants.kPointDY),
         new Translation2d(ArenaConstants.kPointAX, ArenaConstants.kPointAY),
         new Translation2d(ArenaConstants.kPointBX, ArenaConstants.kPointBY),
         new Translation2d(ArenaConstants.kPointCX, ArenaConstants.kPointCY), 
-        new Translation2d(ArenaConstants.kPointAX, ArenaConstants.kPointAY),
-        new Translation2d(ArenaConstants.kPointDX, ArenaConstants.kPointDY),
         new Translation2d(ArenaConstants.kPointBX, ArenaConstants.kPointBY),
+        new Translation2d(ArenaConstants.kPointDX, ArenaConstants.kPointDY), 
         new Translation2d(ArenaConstants.kStartX, ArenaConstants.kStartY)
     };
     private FollowPathCommand leg;
-    private UpdatePoseWithLidarCommand localization;
     private int index;
     private boolean finished, success, pausing;
 
@@ -47,18 +49,28 @@ public class TestArenaAutoCommand extends CommandBase {
     @Override public void initialize() {
         drive.stop();
         drive.setLeds(true, false);
-        // Localizacao parada antes de zerar a odometria e mapear.
         index = 0;
         finished = success = pausing = false;
         leg = null;
         drive.setLedReset(false);
-        SmartDashboard.putString("Auto/Rota teste", "Inicio -> C -> A -> B -> D -> Inicio");
+        SmartDashboard.putString("Auto/Rota teste", "Inicio -> " + String.join(" -> ", names));
         SmartDashboard.putBoolean("Auto/Teste concluido", false);
         SmartDashboard.putNumber("Auto/Pontos alcancados", 0);
-        SmartDashboard.putString("Auto/Destino atual", "Localizando Start");
-        SmartDashboard.putString("Auto/Teste status", "Localizacao inicial");
-        localization = new UpdatePoseWithLidarCommand(drive, lidar);
-        localization.initialize();
+        if (names.length != targets.length || targets.length == 0) {
+            finished = true;
+            SmartDashboard.putString("Auto/Teste status", "ERRO: quantidade de destinos inconsistente");
+            return;
+        }
+
+        // Pose nominal: o robo deve estar fisicamente no Start e alinhado.
+        drive.resetHeading();
+        drive.resetPose(new Pose2d(
+                ArenaConstants.kStartX,
+                ArenaConstants.kStartY,
+                Rotation2d.fromDegrees(ArenaConstants.kStartHeadingDegrees)));
+        map.clearLidarEvidence();
+        lidar.startScan();
+        startLeg();
     }
 
     private void startLeg() {
@@ -70,21 +82,6 @@ public class TestArenaAutoCommand extends CommandBase {
 
     @Override public void execute() {
         if (finished) return;
-        if (localization != null) {
-            localization.execute();
-            if (!localization.isFinished()) return;
-            boolean ok = localization.wasSuccessful();
-            localization.end(false);
-            localization = null;
-            if (!ok) {
-                finished = true;
-                SmartDashboard.putString("Auto/Teste status", "Localizacao rejeitada");
-                return;
-            }
-            map.clearLidarEvidence();
-            startLeg();
-            return;
-        }
         if (pausing) {
             // O comando pai possui os subsistemas; nao agendar BlinkLed separadamente.
             blinkLed.execute();
@@ -122,7 +119,6 @@ public class TestArenaAutoCommand extends CommandBase {
     @Override public boolean isFinished() { return finished; }
 
     @Override public void end(boolean interrupted) {
-        if (localization != null) { localization.end(true); localization = null; }
         if (leg != null) { leg.end(true); leg = null; }
         if (pausing) { blinkLed.end(true); pausing = false; }
         drive.stop();

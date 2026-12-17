@@ -17,14 +17,14 @@ public class UpdatePoseWithLidarCommand extends CommandBase {
     private static final double FRONT_WALL_X = 0.641;
     private static final double LEFT_BASE_Y = 2.000;
     private static final double RIGHT_BASE_Y = 0.300;
-    private static final double SCAN_TIME = 1.0;
-    private static final double TIMEOUT = 3.0;
+    private static final double SCAN_TIME = 3.0;
+    private static final double TIMEOUT = 6.0;
     private static final double SAMPLE_PERIOD = 0.10;
     private static final int SAMPLE_COUNT = 5;
     private static final double MAX_CORRECTION = 0.08;
-    private static final double MAX_ERROR = 0.04;
+    private static final double MAX_ERROR = 0.02;
     private static final double MAX_SPREAD = 0.02;
-    private static final double MIN_CLEARANCE = 0.23;
+    private static final double MIN_CLEARANCE = 0.20;
 
     private final OmnidriveSubsystem drive;
     private final LidarSubsystem lidar;
